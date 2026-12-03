@@ -55,9 +55,6 @@ def usable_mask(te, c, **kw):
 def usable(t, c, **kw):
     return usable_mask(c['tg'] == t, c, **kw)
 
-def folds_loto(c):
-    return [(t, c['tg'] == t) for t in c['cohort']]
-
 def folds_from_file(c, path, key='test_indices'):
     """Folds from a released fold file whose entries list row indices."""
     d = json.load(open(path))
