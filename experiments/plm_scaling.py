@@ -46,22 +46,26 @@ def _scale_matrix(scale, c):
 
 
 def _loto_macro(X, c):
-    per_seed = {}
+    per_seed, drops = {}, {}
     for s in CANONICAL:
-        d = {}
+        d, dropped = {}, []
         for t in c['cohort']:
             tr, te = masks(t, c)
             if len(np.unique(c['y'][te])) < 2:
+                dropped.append(t)
                 continue
             clf = RandomForestClassifier(random_state=s, **RF).fit(X[tr], c['y'][tr])
             p = clf.predict_proba(X[te])[:, 1]
             d[t] = float(roc_auc_score(c['y'][te], p))
         per_seed[str(s)] = d
+        drops[str(s)] = dropped
     mac = [float(np.mean(list(per_seed[str(s)].values()))) for s in CANONICAL]
     tg = sorted(set.intersection(*[set(per_seed[str(s)]) for s in CANONICAL]))
     return dict(macro_auroc=round(float(np.mean(mac)), 4),
                 seed_sd=round(float(np.std(mac, ddof=1)), 4),
-                n_targets=len(tg),
+                n_targets=len(tg), n_targets_paired=len(tg),
+                n_folds_dropped={k: len(v) for k, v in drops.items()},
+                folds_dropped={k: v for k, v in drops.items() if v},
                 per_seed_macro={str(s): round(m, 4) for s, m in zip(CANONICAL, mac)})
 
 

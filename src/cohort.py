@@ -70,9 +70,10 @@ def folds_e3(c):
     e = c['df'].e3_type.astype(str).values
     return [(g, e == g) for g in sorted(set(e))]
 
-def meta(c, seeds, split=None, n_folds=None, exclusions=None):
+def meta(c, seeds, split=None, n_folds=None, exclusions=None, cohort_name=None):
     m = dict(seeds=list(seeds), n_targets=len(c['cohort']), **DEFINITION)
     if split: m['cohort'] = split
+    if cohort_name: m['cohort_name'] = cohort_name
     if n_folds is not None: m['n_folds'] = n_folds
     if exclusions is not None:
         m['constituent_excluded'] = bool(exclusions.get('constituent', True))

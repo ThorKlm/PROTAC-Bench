@@ -87,8 +87,8 @@
  ],
  "rai:dataCollection": "PROTAC-Bench aggregates 10,748 PROTAC-target pairs from three publicly released sources: PROTAC-DB 3.0 (Weng et al., 2023; Nucleic Acids Research), the Ribes et al. (2024) curated benchmark, and DegradeMaster (Liu et al., 2024). Records were de-duplicated on canonical SMILES + UniProt accession pairs. SMILES were standardised with RDKit canonicalisation; targets were mapped to UniProt accessions via UniProt REST API queries on HGNC/UniProt-name strings supplied in source databases.",
  "rai:dataCollectionType": "Aggregation of pre-existing publicly published datasets; no primary experimental data collection.",
- "rai:dataCollectionTimeframe": "Source databases span PROTAC publications 2001-2023 (PROTAC-DB 3.0 release); merged corpus frozen 2025-Q4. Temporal split: pre-2022 entries used for training, 2022+ held out for the temporal evaluation fold.",
- "rai:dataCollectionRawData": "Processed: SMILES are canonicalised, targets are normalised to UniProt accessions, activity labels are binarised (DC50<1 uM OR Dmax>50% -> 1). Raw DC50 / Dmax values are preserved in dc50_nm / dmax_pct columns for users who prefer custom thresholds.",
+ "rai:dataCollectionTimeframe": "Temporal split (data/temporal_prospective_folds.json): training rows have publication year < 2023; the held-out test fold is publication year == 2024, with 2023 excluded as a gap year.",
+ "rai:dataCollectionRawData": "Processed: SMILES are canonicalised, targets are normalised to UniProt accessions, activity labels are binarised (DC50<1 uM OR Dmax>50% -> 1). The dc50_nm and dmax_pct columns are present but entirely null in this release, so only the binary label is available.",
  "rai:dataCollectionMissingData": "~38% of entries report only Dmax or only DC50, not both. The binary label is computed from whichever potency endpoint is available. Cell line, assay format, and time-point metadata are NOT included; users needing assay-context-aware modelling should consult the original source publications.",
  "rai:dataAnnotationProtocol": "Activity labels are inherited from the source databases' published binarisation rules. Each source's primary literature was hand-curated by that source's authors; PROTAC-Bench performs no additional re-annotation. The cross-source label-agreement rate on the 1,247 entries appearing in two or more source DBs is 98.4% (kappa=0.96).",
  "rai:dataAnnotationPlatform": "No platform - labels propagated from upstream curated databases (PROTAC-DB 3.0 web portal exports, Ribes et al. 2024 supplementary tables, DegradeMaster 2024 release).",
@@ -136,10 +136,10 @@
    "@type": "cr:FileObject",
    "@id": "lofo_folds.json",
    "name": "lofo_folds.json",
-   "description": "Leave-One-Family-Out fold assignments. 22 protein families covering 61 LOFO-eligible targets (LOTO-eligible targets that are mapped to a named family in robustness/lofo.py FAMILY_MAP). Family-level holdout: each fold's test_indices are all rows whose target_uniprot belongs to the family's target set.",
+   "description": "Leave-One-Family-Out fold assignments. 22 protein families covering 61 LOFO-eligible targets (LOTO-eligible targets that are mapped to a named family in src/families.py FAMILY_MAP). Family-level holdout: each fold's test_indices are all rows whose target_uniprot belongs to the family's target set.",
    "contentUrl": "data/lofo_folds.json",
    "encodingFormat": "application/json",
-   "sha256": "16d4d2fabe2ac84c0f7528128a49f94832eef92db096edd4f3bf8ee2ed32c8ee"
+   "sha256": "921c5ec4dafc341c8b3201aa20ec077161354a840ef86aa0c0c81288f6f4d933"
   },
   {
    "@type": "cr:FileObject",
@@ -148,7 +148,7 @@
    "description": "Within-target cross-lab fold assignments. 36 targets with >=20 entries, >=3 publications (DOIs), and both classes present. For each (target, paper) holdout where the paper has >=5 entries and both classes, test_indices are the rows matching that target and DOI; train is everything else. Used by the lab-confound analysis (results/task14_within_target_cross_lab.json).",
    "contentUrl": "data/cross_lab_folds.json",
    "encodingFormat": "application/json",
-   "sha256": "3beb321d4a2e5e2365501b48a38d885cffc3fecf5b82a99c0c5b268bfc8bd964"
+   "sha256": "4deef4d98b275a01936534281bfe26d87901de5a63ffed07c7a0012e9fabf101"
   },
   {
    "@type": "cr:FileObject",
@@ -157,7 +157,7 @@
    "description": "Temporal prospective split. Train: rows with publication year < 2023 (1,866 entries). Test: rows with publication year == 2024 (132 entries). 2023 entries are excluded as a temporal gap year. pub_year derived from DOI mapping; rows without resolved pub_year are excluded from the split.",
    "contentUrl": "data/temporal_prospective_folds.json",
    "encodingFormat": "application/json",
-   "sha256": "a68950af03b1be29df7ddb47b373e234cd72190fb2101433b2f818f8aa6cc67b"
+   "sha256": "3aebd616cf64860561b264728a0d13e695f37b06a7bc4cc85320b2817f0b2b25"
   },
   {
    "@type": "cr:FileObject",

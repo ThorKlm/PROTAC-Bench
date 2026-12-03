@@ -55,6 +55,11 @@ for name, spec in CELLS:
     res = [r for r in Parallel(n_jobs=NJOBS)(
         delayed(one)(t, s, spec['dedup'], spec['excl'])
         for s in SEEDS for t in spec['cohort']) if r is not None]
+    produced = {(s, t) for s, t, a, n in res}
+    dropped = defaultdict(list)  # single-class test or train folds, per seed
+    for s in SEEDS:
+        for t in spec['cohort']:
+            if (s, t) not in produced: dropped[str(s)].append(t)
     per_seed, ntr = defaultdict(dict), []
     for s, t, a, n in res:
         per_seed[str(s)][t] = a; ntr.append(n)
@@ -67,6 +72,8 @@ for name, spec in CELLS:
                      target_se=round(float(pt.std(ddof=1) / len(pt) ** 0.5), 4),
                      n_targets=len(tgts), n_seeds=len(per_seed),
                      median_train_rows=int(np.median(ntr)),
+                     n_folds_dropped={str(s): len(dropped.get(str(s), [])) for s in SEEDS},
+                     folds_dropped={k: v for k, v in dropped.items() if v},
                      dedup=spec['dedup'], constituent_excluded=spec['excl'],
                      per_target={t: round(float(np.mean([per_seed[s][t] for s in per_seed])), 4)
                                  for t in tgts},

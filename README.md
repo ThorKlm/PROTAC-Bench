@@ -4,7 +4,7 @@ Benchmark corpus and evaluation suite for PROTAC degradation activity prediction
 
 ## Setup
 
-Python 3.12.13. A CUDA device is required for the graph-head and protein-language-model experiments.
+Python 3.12.16. A CUDA device is required for the graph-head and protein-language-model experiments.
 
     python -m venv .venv
     .venv/bin/pip install -r requirements.txt
@@ -33,6 +33,8 @@ run). `PB_NJOBS` sets the number of worker processes for the forest arms. The
 graph-head and protein-language-model experiments require a CUDA device and
 raise a named error without one; an experiment whose input is absent fails by
 name rather than being silently skipped.
+
+The LOTO and LOFO fold files are verified against a fresh rebuild at startup and fail by name if stale; the cross-publication and temporal-prospective fold files cannot be rebuilt without the unreleased `data/master_df.csv` and so are not checked.
 
 ## Directory structure
 

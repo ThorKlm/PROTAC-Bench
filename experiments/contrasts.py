@@ -24,19 +24,26 @@ def _load(name):
 def paired(a, b):
     t = sorted(set(a) & set(b))
     dl = np.array([b[x] for x in t]) - np.array([a[x] for x in t])
-    p = float(wilcoxon(dl)[1]) if np.any(dl != 0) else 1.0
+    p = float(wilcoxon(dl)[1]) if np.any(dl != 0) else None  # undefined if every delta is zero
     return t, dl, p
+
+
+def _undef(dl, p):
+    """Reason a Wilcoxon p is undefined (every paired delta zero), else None."""
+    return None if p is not None else f'all {len(dl)} paired deltas are zero'
 
 
 def contrast(ref, cur, label):
     t, dl, p = paired(ref, cur)
-    return {'n_paired': len(t),
-            f'delta_vs_{label}': round(float(dl.mean()), 4),
-            f'wilcoxon_p_vs_{label}': p,
-            'improved': int((dl > 0).sum()),
-            'moved_gt_0.05': int((np.abs(dl) > 0.05).sum()),
-            'max_gain': round(float(dl.max()), 4),
-            'max_loss': round(float(dl.min()), 4)}
+    row = {'n_paired': len(t), 'n_nonzero_deltas': int(np.count_nonzero(dl)),
+           f'delta_vs_{label}': round(float(dl.mean()), 4),
+           f'wilcoxon_p_vs_{label}': p,
+           'improved': int((dl > 0).sum()),
+           'moved_gt_0.05': int((np.abs(dl) > 0.05).sum()),
+           'max_gain': round(float(dl.max()), 4),
+           'max_loss': round(float(dl.min()), 4)}
+    if p is None: row[f'wilcoxon_p_vs_{label}_undefined'] = _undef(dl, p)
+    return row
 
 
 def ladder():
@@ -81,9 +88,11 @@ def fewshot():
                  (10, 'fewshot_k10')):
         d = _load(f)
         t, dl, p = paired(base, d['per_target'])
-        out['vs_k0'][str(k)] = dict(delta_vs_k0=round(float(dl.mean()), 4),
-                                    wilcoxon_p_vs_k0=p,
-                                    improved=int((dl > 0).sum()), n_paired=len(t))
+        row = dict(delta_vs_k0=round(float(dl.mean()), 4), wilcoxon_p_vs_k0=p,
+                   improved=int((dl > 0).sum()), n_paired=len(t),
+                   n_nonzero_deltas=int(np.count_nonzero(dl)))
+        if p is None: row['wilcoxon_p_vs_k0_undefined'] = _undef(dl, p)
+        out['vs_k0'][str(k)] = row
     for k, bn in ((1, 'fewshot_k1'), (3, 'fewshot_k3'), (5, 'cell_1111'),
                   (10, 'fewshot_k10')):
         d, b = _load(f'fewshot_k{k}_random'), _load(bn)
@@ -91,9 +100,13 @@ def fewshot():
         if b:
             t, dl, p = paired(b['per_target'], d['per_target'])
             row.update(delta_vs_band=round(float(dl.mean()), 4),
-                       wilcoxon_p_vs_band=p, n_paired=len(t))
+                       wilcoxon_p_vs_band=p, n_paired=len(t),
+                       n_nonzero_deltas_band=int(np.count_nonzero(dl)))
+            if p is None: row['wilcoxon_p_vs_band_undefined'] = _undef(dl, p)
         t0, dl0, p0 = paired(base, d['per_target'])
-        row.update(delta_vs_k0=round(float(dl0.mean()), 4), wilcoxon_p_vs_k0=p0)
+        row.update(delta_vs_k0=round(float(dl0.mean()), 4), wilcoxon_p_vs_k0=p0,
+                   n_nonzero_deltas_k0=int(np.count_nonzero(dl0)))
+        if p0 is None: row['wilcoxon_p_vs_k0_undefined'] = _undef(dl0, p0)
         out['random'][str(k)] = row
     return out
 
@@ -111,7 +124,9 @@ def representation():
         else:
             t, dl, p = paired(ref, d['per_target'])
             out[nm] = dict(delta_vs_cell_1000=round(float(dl.mean()), 4),
-                           wilcoxon_p=p)
+                           wilcoxon_p=p, n_paired=len(t),
+                           n_nonzero_deltas=int(np.count_nonzero(dl)))
+            if p is None: out[nm]['wilcoxon_p_undefined'] = _undef(dl, p)
     return out
 
 

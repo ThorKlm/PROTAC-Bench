@@ -1,7 +1,7 @@
 {
   "_meta": {
     "split_type": "leave_one_family_out",
-    "eligibility_source": "FAMILY_MAP in robustness/lofo.py",
+    "eligibility_source": "FAMILY_MAP in src/families.py",
     "loto_eligibility": {
       "min_entries": 10,
       "min_activity_rate": 0.1,

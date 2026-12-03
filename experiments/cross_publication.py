@@ -83,8 +83,10 @@ def main():
     per_seed = {s: run_seed(X, y, tg, folds, s) for s in CANONICAL}
 
     common = None
-    for f in per_seed.values():
+    dropped = {}  # folds where some arm was single-class, per seed
+    for s, f in per_seed.items():
         ok = {k for k, v in f.items() if all(isinstance(v.get(a), float) for a in ARMS)}
+        dropped[str(s)] = sorted(set(f) - ok)
         common = ok if common is None else (common & ok)
     common = sorted(common)
     clusters = {}
@@ -118,6 +120,8 @@ def main():
             point=round(point['cross_publication'] - point['loto'], 4),
             ci95=[round(float(np.percentile(con, 2.5)), 4),
                   round(float(np.percentile(con, 97.5)), 4)]),
+        n_folds_dropped={s: len(v) for s, v in dropped.items()},
+        folds_dropped={s: v for s, v in dropped.items() if v},
         _meta=dict(seeds=list(CANONICAL), n_targets=len(targets),
                    n_paired_folds=len(common), n_bootstrap=N_BOOTSTRAP,
                    bootstrap_seed=BOOTSTRAP_SEED,

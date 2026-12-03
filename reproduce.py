@@ -15,21 +15,56 @@ R, L = 'results', []
 def w(s=''): L.append(s)
 def head(d): w(); w(f'*** @@: {d} ***')
 
+# artefacts not written by experiments/<stem>.py and not produced by a registered arm
+RECOVER = {'gin.json': 'python reproduce.py --resume',
+           'dmpnn.json': 'python reproduce.py --resume',
+           'provenance.json': 'python experiments/build_embeddings.py',
+           'protocols.json': 'python experiments/protocols.py rf',
+           'protocols_xgb.json': 'python experiments/protocols.py xgb',
+           'protocols_gin.json': 'python experiments/protocols.py gin',
+           'protocols_dmpnn.json': 'python experiments/protocols.py dmpnn'}
+
+# Passes whose result the released corpus genuinely cannot support. Each entry
+# gives the human reason and a predicate that confirms the required input is in
+# fact absent from the release. An absence is honoured -- rendered as one named
+# absence line and skipped in the sweep -- only while its predicate holds; if the
+# input is present the same failure is a real defect and still aborts, so no
+# genuine failure is weakened.
+def _no_source_column():
+    import pandas as pd
+    cols = set(pd.read_csv('data/protac_bench.csv', nrows=0).columns)
+    return not (cols & {'source', 'source_db', 'constituent_source', 'database'})
+
+DATA_ABSENCES = {
+    'stats': dict(
+        reason='source composition and the within-source residual need a '
+               'constituent source column; data/protac_bench.csv has none, so the '
+               'ribes/protacdb boundary is not derivable from the release',
+        missing=_no_source_column),
+}
+
+def absence(label):
+    """Reason string if label's input is a confirmed released-data absence, else None."""
+    ab = DATA_ABSENCES.get(label)
+    return ab['reason'] if ab and ab['missing']() else None
+
 def g(p):
-    """Read an artefact, naming the experiment that writes it when absent."""
+    """Read an artefact, naming the command that regenerates it when absent."""
     try:
         with open(p) as f:
             return json.load(f)
     except FileNotFoundError:
-        stem = os.path.basename(p).rsplit('.', 1)[0]
+        base = os.path.basename(p)
+        stem = base.rsplit('.', 1)[0]
         stem = stem[:-len('_predictions')] if stem.endswith('_predictions') else stem
         script = f'experiments/{stem}.py'
-        cmd = (f'python {script}' if os.path.exists(script)
-               else f'python reproduce.py --only {stem}')
+        cmd = (RECOVER.get(base) or (f'python {script}' if os.path.exists(script)
+               else f'python reproduce.py --only {stem}'))
         raise FileNotFoundError(f'{p} is absent; run {cmd}') from None
 
 def v(x, n=4): return round(float(x), n) if isinstance(x, (int, float)) else x
 def pv(x):
+    if x is None: return 'undefined'  # an undefined test is never printed as a number
     x = float(x)
     return f'{x:.2e}' if x < 1e-4 else round(x, 4)
 
@@ -82,6 +117,11 @@ def block_cohort(n):
     w(f'n_unique_smiles {c["n_unique_smiles"]}')
     w(f'activity_rate {v(c["activity_rate"])}')
     w('e3_type ' + ','.join(f'{k}={x}' for k, x in c['e3_type'].items()))
+    for cn, stem in (('primary', 'cell_1000'), ('retained', 'retained_65')):
+        a = g(f'{R}/{stem}.json'); am = a['_meta']  # both co-primary cohorts, one block
+        w(f'cohort {cn} label {am.get("cohort")} n_folds {am.get("n_folds")} '
+          f'constituent_excluded {am.get("constituent_excluded")} '
+          f'smiles_dedup {am.get("smiles_dedup")} macro_auroc {v(a["macro_auroc"])}')
     return n + 1
 
 def block_ladder(n):
@@ -144,8 +184,15 @@ def block_panel(n):
     return n + 1
 
 def block_stats(n):
-    d = g(f'{R}/stats.json')
     head('panel significance, source composition and the within-source residual')
+    try:
+        d = g(f'{R}/stats.json')
+    except FileNotFoundError:
+        reason = absence('stats')
+        if reason is None:
+            raise
+        w(f'absent stats: {reason}')
+        return n + 1
     q = d.get('panel')
     if q:
         w(f'friedman n_targets {q["n_targets"]} statistic {v(q["friedman_stat"])} '
@@ -492,14 +539,56 @@ def build():
 def _env():
     return dict(os.environ, PYTHONPATH='.' + os.pathsep + os.environ.get('PYTHONPATH', ''))
 
+def _first_diff(a, b, prefix=''):
+    """Dotted path to the first key where a deposited and a fresh fold dict disagree."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in sorted(set(a) | set(b), key=str):
+            if k not in a or k not in b:
+                return f'{prefix}{k}'
+            sub = _first_diff(a[k], b[k], f'{prefix}{k}.')
+            if sub is not None:
+                return sub
+        return None
+    return None if a == b else prefix.rstrip('.')
+
 def ensure_folds():
-    """LOTO and LOFO folds are generated from the corpus, so a clone needs no
-    download."""
-    need = [f for f in ('data/loto_primary_folds.json', 'data/lofo_folds.json')
-            if not os.path.exists(f)]
-    if not need: return
-    print('generating', ', '.join(need), file=sys.stderr)
-    subprocess.run([sys.executable, 'experiments/build_folds.py'], check=True, env=_env())
+    """The LOTO and LOFO fold files are rebuilt from the corpus and checked here:
+    each is built fresh under a temporary directory and compared to the deposited
+    copy, so a stale deposited input fails by name instead of being used silently.
+    The cross-publication and temporal fold files need data/master_df.csv, which is
+    not in the public release, so they cannot be rebuilt and are not checked. Each
+    rebuildable file is also checked against its recorded croissant sha256, so a
+    regeneration cannot desynchronise the metadata without failing here."""
+    import hashlib, tempfile, shutil
+    import pandas as pd
+    from pathlib import Path
+    from experiments.build_folds import (build_primary_folds, build_lofo_folds,
+                                         write_json)
+    recorded = {o['contentUrl']: o.get('sha256')
+                for o in (json.load(open('data/croissant.json')).get('distribution') or [])}
+    pub = pd.read_csv('data/protac_bench.csv')
+    fresh = {'data/loto_primary_folds.json': build_primary_folds(),
+             'data/lofo_folds.json': build_lofo_folds(pub)}
+    with tempfile.TemporaryDirectory() as td:
+        for path, payload in fresh.items():
+            tmp = os.path.join(td, os.path.basename(path))
+            write_json(Path(tmp), payload)
+            if not os.path.exists(path):
+                print('generating', path, file=sys.stderr)
+                shutil.copyfile(tmp, path)
+            else:
+                have, want = json.load(open(path)), json.load(open(tmp))
+                if have != want:
+                    raise SystemExit(
+                        f'{path} is stale: it differs from a fresh rebuild at key '
+                        f'{_first_diff(have, want)!r}; regenerate with '
+                        f'experiments/build_folds.py')
+            digest = hashlib.sha256(open(path, 'rb').read()).hexdigest()
+            if recorded.get(path) != digest:
+                raise SystemExit(
+                    f'{path}: sha256 {digest} does not match the value recorded in '
+                    f'data/croissant.json ({recorded.get(path)}); recompute the '
+                    f'croissant sha256 after regenerating the file')
 
 def ensure_embeddings():
     """The embedding matrices are deposited with the corpus; rebuild any that is
@@ -520,7 +609,14 @@ def run_pass(outs, argv, label, resume):
     if resume and all(os.path.exists(o) for o in outs):
         print(f'have {label}', file=sys.stderr); return
     print(f'--- {label}: {" ".join(argv)} ---', file=sys.stderr, flush=True)
-    subprocess.run([sys.executable, *argv], check=True, env=_env())
+    r = subprocess.run([sys.executable, *argv], env=_env())
+    if r.returncode:
+        # a declared released-data absence is logged and skipped so the overnight
+        # sweep keeps accumulating; any other failure still aborts.
+        reason = absence(label)
+        if reason is None:
+            raise subprocess.CalledProcessError(r.returncode, [sys.executable, *argv])
+        print(f'absent {label}: {reason}', file=sys.stderr)
 
 def run_graph_heads(resume):
     """GIN and D-MPNN panel heads on the primary cohort, written in the engine's
@@ -545,6 +641,17 @@ def run_graph_heads(resume):
 CELLS = ('1111', '1000', '1010', '1100', '1001', '1110', '1101', '1011',
          '0010', '0100', '0110', '0011', '0101', '0111')
 NOISE = (0.0, 0.02, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40)
+
+# the two co-primary cohorts: (name, fold source, exclusion overrides, split label)
+COHORTS = (('primary', None, {}, None),
+           ('retained', 'retained', dict(constituent=False, dedup=False),
+            'loto_eligible_retained'))
+
+def _artefact(name, cohort):
+    """Artefact stem per (arm, cohort); the retained reference keeps its
+    established name so the non-engine passes still resolve it."""
+    if cohort == 'primary': return name
+    return 'retained_65' if name == 'cell_1000' else f'{name}__retained'
 
 def _cell(cid):
     m, w_, a, k = (int(x) for x in cid)
@@ -583,9 +690,6 @@ ARMS = ([(f'cell_{c}', _cell(c), None, None) for c in CELLS]
            ('lofo', dict(morgan=True), 'lofo', 'lofo_family_mapped'),
            ('cross_e3', dict(morgan=True, exclusions=dict(constituent=False)),
             'e3', 'cross_e3_recruited_ligase'),
-           ('retained_65',
-            dict(morgan=True, exclusions=dict(constituent=False, dedup=False)),
-            'retained', 'loto_eligible_retained'),
            ('chemberta', dict(morgan=False, chemberta=True), None, None),
            ('morgan_chemberta', dict(morgan=True, chemberta=True), None, None),
            ('morgan_esm', dict(morgan=True, esm=True), None, None),
@@ -641,16 +745,21 @@ def run_core(seeds, resume, only=None):
     sel = [a for a in ARMS if not (only and a[0] != only)]
     print(f'{len(sel)} arms selected', file=sys.stderr)
     for name, spec, src, split in sel:
-        out = f'{R}/{name}.json'
-        if resume and os.path.exists(out):
-            print(f'have {name}', file=sys.stderr); continue
-        key = (spec.get('radius', 2), spec.get('nbits', 2048))
-        if key not in cache:
-            cache[key] = compute_morgan(smi, radius=key[0], nbits=key[1])
-        print(f'--- {name} {spec} ---', file=sys.stderr, flush=True)
-        run(name, spec, c, cache[key], Xa, seeds, out=out,
-            store=(name in ('cell_1000', 'retained_65')), split=split,
-            folds=sources[src]() if src else None)
+        # arms on the LOTO target folds dispatch both cohorts; a fixed fold family keeps its own
+        cohorts = COHORTS if (src is None and split is None) else \
+            (('primary', src, spec.get('exclusions', {}), split),)
+        for cname, csrc, cexcl, csplit in cohorts:
+            aspec = dict(spec, exclusions=cexcl) if cexcl else spec
+            out = f'{R}/{_artefact(name, cname)}.json'
+            if resume and os.path.exists(out):
+                print(f'have {name} ({cname})', file=sys.stderr); continue
+            key = (spec.get('radius', 2), spec.get('nbits', 2048))
+            if key not in cache:
+                cache[key] = compute_morgan(smi, radius=key[0], nbits=key[1])
+            print(f'--- {name} ({cname}) {aspec} ---', file=sys.stderr, flush=True)
+            run(name, aspec, c, cache[key], Xa, seeds, out=out,
+                store=(name == 'cell_1000'), split=csplit,
+                folds=sources[csrc]() if csrc else None, cohort_name=cname)
 
 
 if __name__ == '__main__':
@@ -669,6 +778,7 @@ if __name__ == '__main__':
     if not a.print_only:
         from src.seeds import CANONICAL, parse
         seeds = parse(a.seeds) if a.seeds else list(CANONICAL)
+        os.makedirs(R, exist_ok=True)  # artefact dir must exist before any arm writes
         ensure_folds()
         ensure_embeddings()
         run_core(seeds, a.resume, only=a.only)

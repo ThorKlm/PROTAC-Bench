@@ -239,20 +239,24 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
     model_kwargs = model_kwargs or {}
 
     all_seed_results = {}
+    all_seed_dropped = {}
     for seed in seeds:
         torch.manual_seed(seed)
         np.random.seed(seed)
         per_target = {}
+        dropped = []
 
         for tgt, train_mask, test_mask in folds:
             train_graphs = [g for g, m in zip(graphs, train_mask) if m and g is not None]
             test_graphs = [g for g, m in zip(graphs, test_mask) if m and g is not None]
 
             if len(test_graphs) < 2:
+                dropped.append(tgt)
                 continue
 
             y_test_actual = np.array([g.y.item() for g in test_graphs])
             if len(np.unique(y_test_actual)) < 2:
+                dropped.append(tgt)
                 continue
 
             # use 10% of train as validation for early stopping; the
@@ -281,18 +285,24 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
             per_target[tgt] = roc_auc_score(y_test_actual, preds)
 
         all_seed_results[seed] = per_target
+        all_seed_dropped[seed] = dropped
         print(f'  seed {seed}: {len(per_target)} targets, '
               f'mean={np.mean(list(per_target.values())):.3f}')
 
+    empty = [s for s, r in all_seed_results.items() if not r]
+    if empty:
+        raise ValueError(f'{model_cls.__name__}: no fold produced a score at '
+                         f'seed(s) {empty}; every target fold was dropped')
     aurocs = []
     for res in all_seed_results.values():
         aurocs.extend(res.values())
 
     return {
-        'mean_auroc': float(np.mean(aurocs)) if aurocs else 0.0,
+        'mean_auroc': float(np.mean(aurocs)),
         'std_auroc': float(np.std([np.mean(list(r.values()))
                                     for r in all_seed_results.values()])),
         'per_seed': {str(s): r for s, r in all_seed_results.items()},
+        'dropped': {str(s): d for s, d in all_seed_dropped.items()},
     }
 
 
@@ -358,7 +368,7 @@ def merge(shard_dir, outdir='results'):
     shards = sorted(glob.glob(os.path.join(shard_dir, '*.json')))
     if not shards:
         raise SystemExit(f'no shards in {shard_dir}')
-    per_arch, metas = defaultdict(dict), []
+    per_arch, per_arch_drops, metas = defaultdict(dict), defaultdict(dict), []
     for sp in shards:
         d = json.load(open(sp))
         metas.append(d.get('meta') or {})
@@ -366,8 +376,10 @@ def merge(shard_dir, outdir='results'):
             if arch == 'meta':
                 continue
             per_arch[arch].update(v.get('per_seed') or {})
+            per_arch_drops[arch].update(v.get('dropped') or {})
     for arch, per_seed in per_arch.items():
         ss = sorted(per_seed, key=lambda x: (int(x) != 42, int(x)))
+        drops = per_arch_drops[arch]
         mac = [float(np.mean(list(per_seed[x].values()))) for x in ss]
         tg = sorted(set.intersection(*[set(per_seed[x]) for x in ss]))
         pt = np.array([np.mean([per_seed[x][t] for x in ss]) for t in tg])
@@ -378,6 +390,8 @@ def merge(shard_dir, outdir='results'):
                    per_target_sd=round(float(pt.std(ddof=1)), 4),
                    target_se=round(float(pt.std(ddof=1) / len(pt) ** 0.5), 4),
                    n_targets_paired=len(tg),
+                   n_folds_dropped={x: len(drops.get(x, [])) for x in ss},
+                   folds_dropped={x: drops[x] for x in ss if drops.get(x)},
                    per_seed_macro={x: round(m, 4) for x, m in zip(ss, mac)},
                    per_target={t: round(float(v), 4) for t, v in zip(tg, pt)},
                    _meta={**{k: v for k, v in metas[0].items() if k != 'seeds'},
@@ -425,10 +439,13 @@ def main():
     valid_count = sum(1 for g in graphs if g is not None)
     print(f'Valid graphs: {valid_count}/{len(graphs)}')
 
-    # determine feature dims from first valid graph
+    # determine feature dims from first valid graph; bond width from a bonded graph
     sample_g = next(g for g in graphs if g is not None)
     atom_dim = sample_g.x.size(1)
-    bond_dim = sample_g.edge_attr.size(1) if sample_g.edge_attr.size(0) > 0 else 6
+    bonded = next((g for g in graphs if g is not None and g.edge_attr.size(0) > 0), None)
+    if bonded is None:
+        raise ValueError('no graph carries edges; bond width cannot be determined from the data')
+    bond_dim = bonded.edge_attr.size(1)
 
     results = {}
 

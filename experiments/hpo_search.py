@@ -194,6 +194,9 @@ _CRBN_PATTERNS = ['[#7]1C(=O)c2ccccc2C1=O', '[#7]1C(=O)c2cc(ccc2)C1=O',
                   'c1ccc2c(c1)C(=O)N(C2=O)']
 _VHL_PATTERNS = ['C(C)(C)c1nc(cs1)', '[OH]C(C)C(=O)NC']
 
+# a molecule rdkit cannot sanitise for BRICS, distinct from the None returns
+_UNDECOMPOSABLE = object()
+
 
 def _fragment_protac_smiles(smi):
     from rdkit import Chem
@@ -203,8 +206,8 @@ def _fragment_protac_smiles(smi):
         return None
     try:
         frags = list(BRICS.BRICSDecompose(mol, minFragmentSize=5))
-    except Exception:
-        return None
+    except Chem.rdchem.MolSanitizeException:
+        return _UNDECOMPOSABLE
     if len(frags) < 2:
         return None
     e3_frag, warhead_frag, linker_frags = None, None, []
@@ -247,11 +250,17 @@ def _fragment_fps(smiles):
         from rdkit import Chem
         from rdkit.Chem import AllChem
         X = np.zeros((len(smiles), 1536), dtype=np.float32)
+        undecomposable = []
         for i, smi in enumerate(smiles):
             r = _fragment_protac_smiles(smi)
+            if r is _UNDECOMPOSABLE:
+                undecomposable.append(i)
+                continue
             if r is None:
                 raise ValueError(f'row {i} does not fragment: {smi}')
             X[i] = r
+        _CACHE['fragment_undecomposable'] = dict(
+            n_rows=len(undecomposable), rows=undecomposable)
         _CACHE['fragment_fps'] = X
     return _CACHE['fragment_fps']
 
@@ -489,12 +498,12 @@ def evaluate_trial(trial, trial_seed, device, df, y, targets, eligible_15):
     X, dims = build_features(trial, df)
     use_wt = dims.get('use_warhead_transfer', False)
     Xwh = warhead_morgan(df['smiles'].values) if use_wt else None
-    aurocs = []
+    aurocs, dropped = [], []
     for uid in eligible_15:
         te = targets == uid
         tr = ~te
         if len(np.unique(y[te])) < 2:
-            aurocs.append(0.5)
+            dropped.append(uid)
             continue
         X_tr, X_te = X[tr], X[te]
         if use_wt:
@@ -504,8 +513,14 @@ def evaluate_trial(trial, trial_seed, device, df, y, targets, eligible_15):
             X_te = np.column_stack([X_te, b])
         prob = train_and_predict(trial, X_tr, y[tr], X_te, dims, trial_seed, device)
         aurocs.append(auroc_defined(y[te], prob))
+    if not aurocs:
+        raise ValueError(
+            f'trial {trial.number}: every representative target was single-class, '
+            f'{len(dropped)} folds dropped, so the objective has no value to carry')
     trial.set_user_attr('feature_dims', dims)
     trial.set_user_attr('trial_seed', trial_seed)
+    trial.set_user_attr('n_folds_dropped', len(dropped))
+    trial.set_user_attr('folds_dropped', dropped)
     return float(np.mean(aurocs))
 
 

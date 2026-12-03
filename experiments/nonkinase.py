@@ -30,11 +30,12 @@ BROMO_TARGETS = {'O60885', 'P25440', 'Q15059', 'Q9NWZ3', 'O60674', 'O60760'}
 
 
 def _paired_p(a, b):
+    """Wilcoxon p over nonzero paired deltas; undefined below five, by convention."""
     diff = np.asarray(a) - np.asarray(b)
     diff = diff[diff != 0]
     if len(diff) < 5:
-        return 1.0
-    return float(wilcoxon(diff).pvalue)
+        return None, int(len(diff))
+    return float(wilcoxon(diff).pvalue), int(len(diff))
 
 
 def _warhead_feats(FP, y, tr_idx, te_idx, k=10):
@@ -44,11 +45,12 @@ def _warhead_feats(FP, y, tr_idx, te_idx, k=10):
 
 
 def _eval(FP, admet, y, targets, eligible, seeds, full):
-    out = {}
+    out, dropped = {}, []
     for tgt in eligible:
         te = np.where(targets == tgt)[0]
         tr = np.where(targets != tgt)[0]
         if len(np.unique(y[te])) < 2:
+            dropped.append(tgt)
             continue
         if full:
             trf, tef = _warhead_feats(FP, y, tr, te)
@@ -61,7 +63,7 @@ def _eval(FP, admet, y, targets, eligible, seeds, full):
             clf = RandomForestClassifier(random_state=s, **RF).fit(Xtr, y[tr])
             aucs.append(float(roc_auc_score(y[te], clf.predict_proba(Xte)[:, 1])))
         out[tgt] = float(np.mean(aucs))
-    return out
+    return out, dropped
 
 
 def main():
@@ -83,18 +85,26 @@ def main():
         'C4_nokinase_nobromo': [t for t in elig
                                 if t not in KINASE_TARGETS | BROMO_TARGETS]}
     t0, conditions = time.time(), {}
+    seeds = [str(s) for s in CANONICAL]
     for name, targs in subsets.items():
-        morgan = _eval(FP, admet, y, targets, targs, CANONICAL, full=False)
-        full = _eval(FP, admet, y, targets, targs, CANONICAL, full=True)
+        morgan, dropped = _eval(FP, admet, y, targets, targs, CANONICAL, full=False)
+        full, _ = _eval(FP, admet, y, targets, targs, CANONICAL, full=True)
         common = sorted(set(morgan) & set(full))
+        p, n_nz = _paired_p([full[t] for t in common], [morgan[t] for t in common])
+        # the single-class drop is seed-independent, so every seed drops the same folds
         conditions[name] = dict(
             n_targets=len(targs),
             morgan_auroc=round(float(np.mean(list(morgan.values()))), 4),
             full_auroc=round(float(np.mean(list(full.values()))), 4),
             delta_full_vs_morgan=round(float(np.mean(
                 [full[t] - morgan[t] for t in common])), 4),
-            wilcoxon_p=round(_paired_p([full[t] for t in common],
-                                       [morgan[t] for t in common]), 4))
+            wilcoxon_p=(round(p, 4) if p is not None else None),
+            wilcoxon_p_undefined=(None if p is not None
+                                  else f'fewer than 5 nonzero paired deltas ({n_nz})'),
+            n_nonzero_pairs=n_nz,
+            n_targets_paired=len(common),
+            n_folds_dropped={s: len(dropped) for s in seeds},
+            folds_dropped={s: list(dropped) for s in seeds} if dropped else {})
         print(f'{name}: morgan {conditions[name]["morgan_auroc"]} '
               f'full {conditions[name]["full_auroc"]}', flush=True)
     c0 = conditions['C0_all']['morgan_auroc']
