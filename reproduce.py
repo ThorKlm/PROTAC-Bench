@@ -511,16 +511,18 @@ def block_hpo_validate(n):
     return n + 1
 
 
-BLOCKS = [block_cohort, block_ladder, block_warhead_variants, block_factorial,
+# default reproduction renders no block derived from the deposited Optuna studies
+DEFAULT_BLOCKS = [block_cohort, block_ladder, block_warhead_variants, block_factorial,
           block_panel, block_stats, block_representation, block_fewshot,
           block_sweep, block_noise, block_cohort_cells, block_protocols,
           block_lattice, block_splits, block_calibration, block_similarity,
           block_overlap, block_temporal, block_nonkinase, block_cross_publication,
-          block_hpo_trials, block_hpo_fanova, block_hpo_validate, block_plm_scaling]
+          block_plm_scaling]
+HPO_BLOCKS = [block_hpo_trials, block_hpo_fanova, block_hpo_validate]
 
-def build():
+def build(blocks, stem):
     n = 1
-    for b in BLOCKS: n = b(n)
+    for b in blocks: n = b(n)
     os.makedirs(R, exist_ok=True)
     out, k = [], 0
     for line in L:
@@ -529,7 +531,7 @@ def build():
         out.append(line)
     body = '\n'.join(out).lstrip() + '\n'
     from datetime import datetime, timezone
-    doc = f'{R}/reproduce_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.txt'
+    doc = f'{R}/{stem}_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.txt'
     with open(doc, 'w') as f: f.write(body)
     print(f'{doc}: {k} blocks, {len(out)} lines', file=sys.stderr)
 
@@ -774,47 +776,52 @@ if __name__ == '__main__':
     ap.add_argument('--only', default=None, help='run one registered arm by name')
     ap.add_argument('--verify-against', default=None, metavar='DIR',
                     help='compare each arm against a previous copy of the suite')
+    ap.add_argument('--hpo', action='store_true',
+                    help='run and render only the hyperparameter-optimisation passes')
     a = ap.parse_args()
+    blocks, stem = (HPO_BLOCKS, 'reproduce_hpo') if a.hpo else (DEFAULT_BLOCKS, 'reproduce')
     if not a.print_only:
         from src.seeds import CANONICAL, parse
         seeds = parse(a.seeds) if a.seeds else list(CANONICAL)
         os.makedirs(R, exist_ok=True)  # artefact dir must exist before any arm writes
-        ensure_folds()
-        ensure_embeddings()
-        run_core(seeds, a.resume, only=a.only)
-        run_graph_heads(a.resume)
-        run_pass(f'{R}/cohort_cells.json', ['experiments/cohort_cells.py'],
-                 'cohort_cells', a.resume)
-        run_pass(f'{R}/calibration.json', ['experiments/calibration.py'],
-                 'calibration', a.resume)
-        for h, out in (('rf', f'{R}/protocols.json'), ('xgb', f'{R}/protocols_xgb.json'),
-                       ('gin', f'{R}/protocols_gin.json'),
-                       ('dmpnn', f'{R}/protocols_dmpnn.json')):
-            run_pass(out, ['experiments/protocols.py', h], f'protocols:{h}', a.resume)
-        run_pass(f'{R}/corpus.json', ['experiments/corpus.py'], 'corpus', a.resume)
-        run_pass(f'{R}/similarity.json', ['experiments/similarity.py'],
-                 'similarity', a.resume)
-        run_pass(f'{R}/overlap.json', ['experiments/overlap.py'], 'overlap', a.resume)
-        run_pass(f'{R}/stats.json', ['experiments/stats.py'], 'stats', a.resume)
-        run_pass(f'{R}/contrasts.json', ['experiments/contrasts.py'],
-                 'contrasts', a.resume)
-        run_pass(f'{R}/lattice.json', ['experiments/lattice.py'], 'lattice', a.resume)
-        run_pass(f'{R}/temporal.json', ['experiments/temporal.py'],
-                 'temporal', a.resume)
-        run_pass(f'{R}/nonkinase.json', ['experiments/nonkinase.py'],
-                 'nonkinase', a.resume)
-        run_pass(f'{R}/cross_publication.json', ['experiments/cross_publication.py'],
-                 'cross_publication', a.resume)
-        run_pass(f'{R}/hpo_trials.json', ['experiments/hpo_trials.py'],
-                 'hpo_trials', a.resume)
-        run_pass(f'{R}/hpo_fanova.json', ['experiments/hpo_fanova.py'],
-                 'hpo_fanova', a.resume)
-        run_pass(f'{R}/hpo_validate.json', ['experiments/hpo_validate.py'],
-                 'hpo_validate', a.resume)
-        run_pass(f'{R}/plm_scaling.json', ['experiments/plm_scaling.py'],
-                 'plm_scaling', a.resume)
-    build()
-    if not a.print_only:
+        if a.hpo:
+            run_pass(f'{R}/hpo_trials.json', ['experiments/hpo_trials.py'],
+                     'hpo_trials', a.resume)
+            run_pass(f'{R}/hpo_fanova.json', ['experiments/hpo_fanova.py'],
+                     'hpo_fanova', a.resume)
+            run_pass(f'{R}/hpo_validate.json', ['experiments/hpo_validate.py'],
+                     'hpo_validate', a.resume)
+        else:
+            ensure_folds()
+            ensure_embeddings()
+            run_core(seeds, a.resume, only=a.only)
+            run_graph_heads(a.resume)
+            run_pass(f'{R}/cohort_cells.json', ['experiments/cohort_cells.py'],
+                     'cohort_cells', a.resume)
+            run_pass(f'{R}/calibration.json', ['experiments/calibration.py'],
+                     'calibration', a.resume)
+            for h, out in (('rf', f'{R}/protocols.json'), ('xgb', f'{R}/protocols_xgb.json'),
+                           ('gin', f'{R}/protocols_gin.json'),
+                           ('dmpnn', f'{R}/protocols_dmpnn.json')):
+                run_pass(out, ['experiments/protocols.py', h], f'protocols:{h}', a.resume)
+            run_pass(f'{R}/corpus.json', ['experiments/corpus.py'], 'corpus', a.resume)
+            run_pass(f'{R}/similarity.json', ['experiments/similarity.py'],
+                     'similarity', a.resume)
+            run_pass(f'{R}/overlap.json', ['experiments/overlap.py'], 'overlap', a.resume)
+            run_pass(f'{R}/stats.json', ['experiments/stats.py'], 'stats', a.resume)
+            run_pass(f'{R}/contrasts.json', ['experiments/contrasts.py'],
+                     'contrasts', a.resume)
+            run_pass(f'{R}/lattice.json', ['experiments/lattice.py'], 'lattice', a.resume)
+            run_pass(f'{R}/temporal.json', ['experiments/temporal.py'],
+                     'temporal', a.resume)
+            run_pass(f'{R}/nonkinase.json', ['experiments/nonkinase.py'],
+                     'nonkinase', a.resume)
+            run_pass(f'{R}/cross_publication.json', ['experiments/cross_publication.py'],
+                     'cross_publication', a.resume)
+            run_pass(f'{R}/plm_scaling.json', ['experiments/plm_scaling.py'],
+                     'plm_scaling', a.resume)
+    build(blocks, stem)
+    if not a.print_only and not a.hpo:
         from experiments.figures import main as render
         render()
     if a.verify_against: verify_against(a.verify_against)
