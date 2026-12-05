@@ -60,6 +60,7 @@ packaging==26.3
 pandas==2.3.3
 pillow==13.0.0
 propcache==0.5.4
+protobuf==7.36.2
 psutil==7.2.2
 pydantic==2.14.4
 pydantic_core==2.50.5
@@ -75,14 +76,15 @@ rich==15.0.0
 safetensors==0.8.0
 scikit-learn==1.9.1
 scipy==1.18.1
+sentencepiece==0.2.3
 setuptools==84.2.1
 shellingham==1.5.4
 SQLAlchemy==2.1.9
 sympy==1.14.0
 threadpoolctl==3.8.0
 tokenizers==0.23.3
-torch==2.15.0
 torch-geometric==2.8.1
+torch==2.15.0
 tqdm==4.70.1
 transformers==5.24.1
 triton==3.9.0

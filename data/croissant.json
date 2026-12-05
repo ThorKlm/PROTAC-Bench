@@ -185,6 +185,33 @@
    "contentUrl": "data/target_sequences.json",
    "encodingFormat": "application/json",
    "sha256": "e1eb0f6d32b8e8e606e67e2cfddc487e0153b297713eb629f2ebc65e500bd20f"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "ankh_large_targets.npy",
+   "name": "ankh_large_targets.npy",
+   "description": "Ankh-large mean-pooled target embeddings (173 targets x 1536 dims, float32), freshly built; not the matrix the deposited HPO trials used.",
+   "contentUrl": "data/embeddings/ankh_large_targets.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "b4130285fd2ee9664aeda44c58f51b827b9fa3790591667b40929c4ce9f2600f"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "prostt5_targets.npy",
+   "name": "prostt5_targets.npy",
+   "description": "ProstT5 (Rostlab/ProstT5) mean-pooled target embeddings (173 targets x 1024 dims, float32), freshly built from the canonical checkpoint; not the matrix the deposited HPO trials used.",
+   "contentUrl": "data/embeddings/prostt5_targets.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "f811811331a20377450d280a0d7b8c88933e4e705e9a6f6113c1fd48f7d2b22b"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "prot_t5_xl_targets.npy",
+   "name": "prot_t5_xl_targets.npy",
+   "description": "ProtT5-XL (Rostlab/prot_t5_xl_uniref50) mean-pooled target embeddings (173 targets x 1024 dims, float32), freshly built from the canonical checkpoint; not the matrix the deposited HPO trials used.",
+   "contentUrl": "data/embeddings/prot_t5_xl_targets.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "4fdfee26b57352f5778cbe38b85ce3aa98aef1c20d8242dba00d41988abe72b3"
   }
  ],
  "recordSet": [

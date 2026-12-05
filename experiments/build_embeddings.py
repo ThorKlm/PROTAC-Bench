@@ -26,7 +26,14 @@ MODELS = {
     'esm2_3b':   ('facebook/esm2_t36_3B_UR50D',   'protein', 'esm2_3b_targets.npy',   1022, 1, False),
     'chemberta': ('seyonec/ChemBERTa-zinc-base-v1', 'molecule', 'chemberta_rows.npy', 512, 64, False),
     'molformer': ('ibm-research/MoLFormer-XL-both-10pct', 'molecule', 'molformer_rows.npy', 512, 64, True),
+    'ankh_large': ('ElnaggarLab/ankh-large', 'protein', 'ankh_large_targets.npy', 1022, 2, False),
+    'prostt5':    ('Rostlab/ProstT5', 'protein', 'prostt5_targets.npy', 1022, 1, False),
+    'prot_t5_xl': ('Rostlab/prot_t5_xl_uniref50', 'protein', 'prot_t5_xl_targets.npy', 1022, 1, False),
 }
+
+# protein encoders whose checkpoint is a T5 encoder with residue-level tokens,
+# so they use the T5EncoderModel path rather than the AutoModel encode() above
+T5_PROTEIN = frozenset({'ankh_large', 'prostt5', 'prot_t5_xl'})
 
 # built when no --model is given
 DEFAULT = ('chemberta', 'esm2_650m')
@@ -51,12 +58,35 @@ def encode(texts, name, maxlen, batch, trust_remote_code=False):
     return np.vstack(out).astype(np.float32), rev
 
 
+def encode_t5_protein(seqs, name, maxlen, batch, trust_remote_code=False):
+    """T5 protein encoder (e.g. Ankh): residue-level tokens, attention-masked mean
+    of the encoder's final hidden states. Runs on the GPU when one is present."""
+    from transformers import T5EncoderModel
+    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+    tok = AutoTokenizer.from_pretrained(name, trust_remote_code=trust_remote_code)
+    mdl = T5EncoderModel.from_pretrained(name, dtype=torch.float32,
+                                         trust_remote_code=trust_remote_code).eval().to(dev)
+    rev = model_info(name).sha
+    out = []
+    with torch.no_grad():
+        for i in range(0, len(seqs), batch):
+            chunk = [list(s[:maxlen]) for s in seqs[i:i + batch]]
+            b = tok(chunk, add_special_tokens=True, padding=True,
+                    is_split_into_words=True, return_tensors='pt').to(dev)
+            h = mdl(input_ids=b['input_ids'], attention_mask=b['attention_mask']).last_hidden_state
+            m = b['attention_mask'].unsqueeze(-1).float()
+            out.append(((h * m).sum(1) / m.sum(1)).cpu().numpy())
+            print(f'  {min(i + batch, len(seqs))}/{len(seqs)}', flush=True)
+    return np.vstack(out).astype(np.float32), rev
+
+
 def build_protein(key):
     name, _, _, maxlen, batch, trc = MODELS[key]
     seqs = json.load(open('data/target_sequences.json'))
     ids = sorted(seqs)
     print(f'{key} over {len(ids)} sequences')
-    P, rev = encode([seqs[i] for i in ids], name, maxlen, batch, trc)
+    enc = encode_t5_protein if key in T5_PROTEIN else encode
+    P, rev = enc([seqs[i] for i in ids], name, maxlen, batch, trc)
     return P, rev, ids
 
 

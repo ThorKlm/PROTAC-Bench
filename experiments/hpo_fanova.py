@@ -30,7 +30,9 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 # the three deposited study seeds that name the searches, not the run-seed list
 from src.seeds import STUDY as SEEDS
-DB = 'data/hpo/hpo_v2_seed{}.db'
+# study directory chosen by reproduce.py --hpo-dir (PB_HPO_DIR); default data/hpo
+HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo')
+DB = HPO_DIR + '/hpo_v2_seed{}.db'
 OUT = 'results/hpo_fanova.json'
 # fixes the fANOVA evaluator's internal forest; a single design constant
 FANOVA_SEED = 42

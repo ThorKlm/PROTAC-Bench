@@ -67,6 +67,30 @@
    "rows": 173,
    "maxlen": 1022,
    "kind": "protein"
+  },
+  "ankh_large_targets.npy": {
+   "model": "ElnaggarLab/ankh-large",
+   "revision": "74b371dbfa3ee0a05d32ae74df0c2e0b82d6b9a6",
+   "dim": 1536,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "prostt5_targets.npy": {
+   "model": "Rostlab/ProstT5",
+   "revision": "d7d097d5bf9a993ab8f68488b4681d6ca70db9e5",
+   "dim": 1024,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "prot_t5_xl_targets.npy": {
+   "model": "Rostlab/prot_t5_xl_uniref50",
+   "revision": "973be27c52ee6474de9c945952a8008aeb2a1a73",
+   "dim": 1024,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
   }
  }
 }

@@ -33,14 +33,17 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 # the three deposited study seeds that name the searches, not the run-seed list
 from src.seeds import STUDY as SEEDS_SEARCHED
-DB = 'data/hpo/hpo_v2_seed{}.db'
+# study directory chosen by reproduce.py --hpo-dir (PB_HPO_DIR); default data/hpo
+HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo')
+DB = HPO_DIR + '/hpo_v2_seed{}.db'
 N_TOP = 10
 OUT = 'results/hpo_validate.json'
 
-# encoders this reproduction can rebuild. The search space also offered the
-# prostt5/prot_t5_xl/ankh_large protein encoders, whose matrices no builder here
-# produces, so configurations selecting them are not reproducible and are passed
-# over when choosing the top configurations.
+# encoders whose deposited matrices this reproduction can match. The ankh_large,
+# prostt5 and prot_t5_xl matrices build_embeddings.py now produces are fresh builds,
+# not the unrecorded-revision matrices the deposited trials used. So configurations
+# selecting any of the three stay unreproducible and are passed over when choosing
+# the top configurations.
 SUPPORTED_MOL = frozenset(('morgan_1024_r2', 'morgan_2048_r2', 'maccs_167',
                            'rdkit_200', 'chemberta', 'molformer'))
 SUPPORTED_PROT = frozenset(('none', 'esm2_8M', 'esm2_35M', 'esm2_150M',

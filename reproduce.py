@@ -437,6 +437,8 @@ def block_hpo_trials(n):
     d = g(f'{R}/hpo_trials.json')
     head('hyperparameter-search trial population')
     meta(d)
+    w(f'hpo_dir {d["_meta"]["hpo_dir"]}')
+    w('studies ' + ','.join(os.path.basename(s) for s in d['_meta']['sources']))
     sc = d['search_cohort']
     w(f'search_cohort n_targets {sc["n_targets"]}')
     w('search_cohort targets ' + ','.join(sc['targets']))
@@ -778,13 +780,25 @@ if __name__ == '__main__':
                     help='compare each arm against a previous copy of the suite')
     ap.add_argument('--hpo', action='store_true',
                     help='run and render only the hyperparameter-optimisation passes')
+    ap.add_argument('--hpo-dir', default='data/hpo',
+                    help='directory of deposited studies the --hpo passes read '
+                         '(recorded in the rendered document)')
+    ap.add_argument('--hpo-search', action='store_true',
+                    help='run a fresh hyperparameter search, writing studies under '
+                         'the --storage-dir (data/hpo_rerun by default, never data/hpo)')
+    from experiments.hpo_search import add_search_args, run_search
+    add_search_args(ap)
     a = ap.parse_args()
+    if a.hpo_search:
+        run_search(a)
+        sys.exit(0)
     blocks, stem = (HPO_BLOCKS, 'reproduce_hpo') if a.hpo else (DEFAULT_BLOCKS, 'reproduce')
     if not a.print_only:
         from src.seeds import CANONICAL, parse
         seeds = parse(a.seeds) if a.seeds else list(CANONICAL)
         os.makedirs(R, exist_ok=True)  # artefact dir must exist before any arm writes
         if a.hpo:
+            os.environ['PB_HPO_DIR'] = a.hpo_dir  # the study directory the passes read
             run_pass(f'{R}/hpo_trials.json', ['experiments/hpo_trials.py'],
                      'hpo_trials', a.resume)
             run_pass(f'{R}/hpo_fanova.json', ['experiments/hpo_fanova.py'],

@@ -20,8 +20,11 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 # the three deposited study seeds that name the searches, not the run-seed list
 from src.seeds import STUDY as SEEDS
-DB = 'data/hpo/hpo_v2_seed{}.db'
-ANALYSIS = 'data/hpo/hpo_analysis.json'
+# the study directory is an explicit choice (reproduce.py --hpo-dir sets PB_HPO_DIR),
+# recorded in the artefact; the documented default is the deposited data/hpo
+HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo')
+DB = HPO_DIR + '/hpo_v2_seed{}.db'
+ANALYSIS = HPO_DIR + '/hpo_analysis.json'
 OUT = 'results/hpo_trials.json'
 CANDIDATE_MIN = 0.55    # pruning threshold below which a trial cannot be the maximum
 N_RANDOM = 750          # random-sampling trials per study, from the search configuration
@@ -155,6 +158,7 @@ def main():
                search_cohort=search_cohort(),
                search_analysis=search_analysis(),
                _meta=dict(seeds=list(SEEDS), trial_seed=TRIAL_SEED,
+                          hpo_dir=HPO_DIR,
                           candidate_min=CANDIDATE_MIN,
                           n_random_per_study=N_RANDOM,
                           candidate_definition='random-phase trials above candidate_min',

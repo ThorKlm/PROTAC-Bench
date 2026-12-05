@@ -36,6 +36,23 @@ name rather than being silently skipped.
 
 The LOTO and LOFO fold files are verified against a fresh rebuild at startup and fail by name if stale; the cross-publication and temporal-prospective fold files cannot be rebuilt without the unreleased `data/master_df.csv` and so are not checked.
 
+Results are reported on two co-primary cohorts: `primary`, the LOTO single-accession
+targets with constituent exclusion and SMILES deduplication, and `retained`, the 65
+LOTO-eligible targets with both exclusions off. Each arm is evaluated on both.
+
+## Hyperparameter search
+
+    .venv/bin/python reproduce.py --hpo
+    .venv/bin/python reproduce.py --hpo-search
+
+`--hpo` renders the hyperparameter-optimisation document from the deposited studies
+in `data/hpo/` (choose another directory with `--hpo-dir`; the rendered document
+states which directory and studies it used). `--hpo-search` runs a fresh search and
+writes its studies under `data/hpo_rerun/` (set by `--storage-dir`, never `data/hpo/`);
+it needs a CUDA device, and the finetuning levels of the search space are reachable
+only under `--enable-encoder-finetune`. A rerun is a fresh search, not a reproduction
+of the deposited studies.
+
 ## Directory structure
 
     reproduce.py        entry point: runs every experiment and renders the document
@@ -47,6 +64,8 @@ The LOTO and LOFO fold files are verified against a fresh rebuild at startup and
                         `architecture.py` compares an external published architecture and is
                         not part of a default run: it requires third-party data and weights
                         under data/external/ and raises a named error without them
+    tests/              a standalone smoke test of the reference arm (`python tests/test_smoke.py`
+                        or under pytest; completes in under a minute)
     results/            artefacts and the reproduction document
     results/figures/    figures generated from the artefacts
     data/               corpus, ADMET scores, fold files, sequences and embeddings
@@ -75,6 +94,10 @@ The dataset is described in `data/croissant.json` and released under
 Molecule embeddings use `seyonec/ChemBERTa-zinc-base-v1` (revision
 `761d6a18cf99db371e0b43baf3e2d21b3e865a20`); protein embeddings use
 `facebook/esm2_t33_650M_UR50D` (revision
-`08e4846e537177426273712802403f7ba8261b6c`). The code is released under the
-terms in `LICENSE`.
+`08e4846e537177426273712802403f7ba8261b6c`). The T5 protein encoders use the
+canonical `Rostlab/ProstT5` (revision `d7d097d5bf9a993ab8f68488b4681d6ca70db9e5`)
+and `Rostlab/prot_t5_xl_uniref50` (revision
+`973be27c52ee6474de9c945952a8008aeb2a1a73`); history does not record the checkpoints
+the deposited search used, so these canonical ones may differ. The code is released
+under the terms in `LICENSE`.
 

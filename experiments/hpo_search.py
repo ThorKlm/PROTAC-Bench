@@ -1,15 +1,25 @@
 """HPO V2 search: the Optuna TPE search that produced the deposited studies in
 data/hpo/ (hpo_v2_seed0/1/2.db).
 
-The search space has four prediction heads (random forest, XGBoost, an MLP and a
-cross-attention head), six molecular encoders, nine protein encoders, fragment
-and auxiliary toggles. Each trial is scored by mean LOTO AUROC over fifteen
+The search space has four prediction heads (random forest, XGBoost, an MLP and an
+attention head), six molecular encoders, and the protein encoders: the five ESM-2
+scales and the freshly built Ankh-large, ProstT5 and ProtT5-XL T5 matrices (their
+SentencePiece tokenisers need the pinned sentencepiece package); plus fragment and
+auxiliary toggles and the architectural axes fusion, encoder_mode, ligand_encoder,
+objective
+and structure_block. Each trial is scored by mean LOTO AUROC over fifteen
 representative targets, with the per-trial model seed set to
 ``hpo_seed * 1000 + trial.number``.
 
-Running a fresh search needs a CUDA device and the cached embedding matrices
-under data/embeddings/, so the search entry point is guarded and raises
-SearchUnavailableError. The feature builders (build_features) and head
+The reachable space a run actually explored is recorded as study metadata by
+search_space_manifest(); levels whose inputs are absent are inactive by
+construction, never sampled, and listed there with the reason and the input they
+need. A rerun writes its studies under data/hpo_rerun/, never data/hpo/.
+
+Running a fresh search needs a CUDA device and the cached embedding matrices under
+data/embeddings/. It is launched through the suite's single entry point,
+``reproduce.py --hpo-search``, which calls run_search and writes the studies under
+data/hpo_rerun/, never data/hpo/. The feature builders (build_features) and head
 constructors (train_and_predict) are importable and are what experiments/
 hpo_validate.py reuses to validate the deposited configurations.
 """
@@ -30,14 +40,19 @@ from src.features import compute_transfer_rate
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 EMB_DIR = 'data/embeddings'
+NJOBS = int(os.environ.get('PB_NJOBS', 24))  # worker count, as src/engine.py
 
 # encoder -> embedding matrix file. Molecule matrices are one row per corpus row;
 # protein matrices are one row per target, keyed by target_ids.npy.
 MOL_FILE = {'chemberta': 'chemberta_rows.npy', 'molformer': 'molformer_rows.npy'}
 PROT_FILE = {'esm2_8M': 'esm2_8m_targets.npy', 'esm2_35M': 'esm2_35m_targets.npy',
              'esm2_150M': 'esm2_150m_targets.npy', 'esm2_650M': 'esm2_650m_targets.npy',
-             'esm2_3B': 'esm2_3b_targets.npy', 'prostt5': 'prostt5_targets.npy',
-             'prot_t5_xl': 'prot_t5_xl_targets.npy', 'ankh_large': 'ankh_large_targets.npy'}
+             'esm2_3B': 'esm2_3b_targets.npy', 'ankh_large': 'ankh_large_targets.npy',
+             'prostt5': 'prostt5_targets.npy', 'prot_t5_xl': 'prot_t5_xl_targets.npy'}
+
+# structural feature matrices, absent from the release; gate structure_block
+STRUCTURE_FILE = {'pocket': f'{EMB_DIR}/pocket_features.npy',
+                  'ternary': f'{EMB_DIR}/ternary_features.npy'}
 
 # fifteen representative targets spanning hard/medium/easy LOTO regimes
 HPO_TARGETS_15 = [
@@ -45,10 +60,6 @@ HPO_TARGETS_15 = [
     'P36897', 'P43490', 'O60760', 'P36888', 'O60674',
     'Q9NWZ3', 'P24941', 'Q96SW2', 'Q92918', 'P40337',
 ]
-
-
-class SearchUnavailableError(RuntimeError):
-    """Raised when the fresh search entry point is invoked."""
 
 
 def auroc_defined(y, p):
@@ -270,6 +281,37 @@ def warhead_morgan(smiles):
     return _morgan(smiles, 1024)
 
 
+_MOL_LEVELS = ('morgan_1024_r2', 'morgan_2048_r2', 'maccs_167',
+               'chemberta', 'molformer', 'rdkit_200')
+
+
+def _mol_levels():
+    """mol_encoder levels; the two learned-embedding levels need their matrix, so a
+    level stays in the sampler domain only when it runs (same check as the manifest)."""
+    return [m for m in _MOL_LEVELS
+            if m not in MOL_FILE or os.path.exists(f'{EMB_DIR}/{MOL_FILE[m]}')]
+
+
+def _prot_levels():
+    """prot_encoder levels whose matrix exists; the unbuildable levels are never in
+    the sampler domain. Matches the manifest's active prot_encoder set by the same
+    os.path.exists check, so sampler domain and manifest cannot diverge."""
+    return ['none'] + [k for k in PROT_FILE if os.path.exists(f'{EMB_DIR}/{PROT_FILE[k]}')]
+
+
+def _structure_levels():
+    """structure_block levels whose matrix exists; 'none' is always available."""
+    return ['none'] + [b for b, p in STRUCTURE_FILE.items() if os.path.exists(p)]
+
+
+def _structure_matrix(block, n_rows):
+    """Structural feature matrix for a block; absent is an error, not a fallback."""
+    M = np.load(_require(STRUCTURE_FILE[block])).astype(np.float32)
+    if len(M) != n_rows:
+        raise ValueError(f'{STRUCTURE_FILE[block]} has {len(M)} rows, corpus has {n_rows}')
+    return M
+
+
 # feature building
 def build_features(trial, df):
     """Construct the per-row feature matrix for a trial's configuration. Returns
@@ -278,9 +320,7 @@ def build_features(trial, df):
     targets = df['target_uniprot'].astype(str).values
     n = len(df)
 
-    mol_enc = trial.suggest_categorical('mol_encoder', [
-        'morgan_1024_r2', 'morgan_2048_r2', 'maccs_167',
-        'chemberta', 'molformer', 'rdkit_200'])
+    mol_enc = trial.suggest_categorical('mol_encoder', _mol_levels())
     if mol_enc == 'morgan_1024_r2':
         X_mol = _morgan(smiles, 1024)
     elif mol_enc == 'morgan_2048_r2':
@@ -292,20 +332,21 @@ def build_features(trial, df):
     else:
         X_mol = _mol_matrix(MOL_FILE[mol_enc], n)
 
+    # _fragment_fps lays out [warhead|e3|linker], 512 bits each; each selectable
     fragment_mode = trial.suggest_categorical('fragment_mode', [
-        'none', 'warhead_only', 'linker_only', 'all_fragments'])
+        'none', 'warhead_only', 'e3_only', 'linker_only', 'all_fragments'])
     if fragment_mode != 'none':
         frag = _fragment_fps(smiles)
         if fragment_mode == 'warhead_only':
             X_mol = np.hstack([X_mol, frag[:, :512]])
+        elif fragment_mode == 'e3_only':
+            X_mol = np.hstack([X_mol, frag[:, 512:1024]])
         elif fragment_mode == 'linker_only':
             X_mol = np.hstack([X_mol, frag[:, 1024:]])
         else:
             X_mol = np.hstack([X_mol, frag])
 
-    prot_enc = trial.suggest_categorical('prot_encoder', [
-        'none', 'esm2_8M', 'esm2_35M', 'esm2_150M', 'esm2_650M', 'esm2_3B',
-        'prostt5', 'prot_t5_xl', 'ankh_large'])
+    prot_enc = trial.suggest_categorical('prot_encoder', _prot_levels())
     X_prot = None if prot_enc == 'none' else _prot_matrix(PROT_FILE[prot_enc], targets)
 
     aux = []
@@ -321,11 +362,17 @@ def build_features(trial, df):
     use_wt = trial.suggest_categorical('warhead_transfer', [True, False])
     X_aux = np.hstack(aux) if aux else None
 
+    # structural features; pocket/ternary are inactive until their matrix exists
+    structure_block = trial.suggest_categorical('structure_block', _structure_levels())
+    X_struct = None if structure_block == 'none' else _structure_matrix(structure_block, n)
+
     parts = [X_mol]
     if X_prot is not None:
         parts.append(X_prot)
     if X_aux is not None:
         parts.append(X_aux)
+    if X_struct is not None:
+        parts.append(X_struct)
     X = np.hstack(parts).astype(np.float32)
 
     if trial.suggest_categorical('normalize', [True, False]):
@@ -336,7 +383,9 @@ def build_features(trial, df):
     dims = dict(mol=int(X_mol.shape[1]),
                 prot=int(X_prot.shape[1]) if X_prot is not None else 0,
                 aux=int(X_aux.shape[1]) if X_aux is not None else 0,
+                struct=int(X_struct.shape[1]) if X_struct is not None else 0,
                 total=int(X.shape[1]), fragment_mode=fragment_mode,
+                structure_block=structure_block,
                 use_warhead_transfer=use_wt, use_e3_onehot=use_e3)
     return X, dims
 
@@ -362,9 +411,70 @@ class SimplifiedAttentionHead(torch.nn.Module):
         return self.head(torch.cat([q, attn * k], dim=-1)).squeeze(-1)
 
 
-def _train_torch(model, forward_tr, forward_te, y_train, trial_seed, device, lr):
+# fusion architectures: how the ligand (mol) and target (prot) blocks combine
+class TwoTowerLate(torch.nn.Module):
+    """Separate ligand and target projections concatenated before the head."""
+
+    def __init__(self, mol_dim, prot_dim, proj=128, dropout=0.1):
+        super().__init__()
+        self.lig = torch.nn.Sequential(torch.nn.Linear(mol_dim, proj), torch.nn.ReLU())
+        self.tgt = torch.nn.Sequential(torch.nn.Linear(prot_dim, proj), torch.nn.ReLU())
+        self.head = torch.nn.Sequential(
+            torch.nn.Dropout(dropout), torch.nn.Linear(proj * 2, proj),
+            torch.nn.ReLU(), torch.nn.Linear(proj, 1))
+
+    def forward(self, lig, tgt):
+        return self.head(torch.cat([self.lig(lig), self.tgt(tgt)], dim=-1)).squeeze(-1)
+
+
+class GatedFusion(torch.nn.Module):
+    """Element-wise gated combination of the ligand and target towers."""
+
+    def __init__(self, mol_dim, prot_dim, proj=128, dropout=0.1):
+        super().__init__()
+        self.lig = torch.nn.Sequential(torch.nn.Linear(mol_dim, proj), torch.nn.ReLU())
+        self.tgt = torch.nn.Sequential(torch.nn.Linear(prot_dim, proj), torch.nn.ReLU())
+        self.gate = torch.nn.Linear(proj * 2, proj)
+        self.head = torch.nn.Sequential(torch.nn.Dropout(dropout), torch.nn.Linear(proj, 1))
+
+    def forward(self, lig, tgt):
+        l, t = self.lig(lig), self.tgt(tgt)
+        g = torch.sigmoid(self.gate(torch.cat([l, t], dim=-1)))
+        return self.head(g * l + (1 - g) * t).squeeze(-1)
+
+
+class ScalarDotGateFusion(torch.nn.Module):
+    """A scalar sigmoid gate over the single mean-pooled target vector: the gate is
+    sigmoid of the scaled dot product of the ligand query and the target key, and
+    scales the target value. One position, so it is a gate, not position attention."""
+
+    def __init__(self, mol_dim, prot_dim, proj=128, dropout=0.1):
+        super().__init__()
+        self.q = torch.nn.Linear(mol_dim, proj)
+        self.k = torch.nn.Linear(prot_dim, proj)
+        self.v = torch.nn.Linear(prot_dim, proj)
+        self.scale = proj ** 0.5
+        self.head = torch.nn.Sequential(torch.nn.Dropout(dropout), torch.nn.Linear(proj * 2, 1))
+
+    def forward(self, lig, tgt):
+        q, k, v = self.q(lig), self.k(tgt), self.v(tgt)
+        gate = torch.sigmoid(torch.sum(q * k, dim=-1, keepdim=True) / self.scale)
+        return self.head(torch.cat([q, gate * v], dim=-1)).squeeze(-1)
+
+
+FUSION_MODULE = {'two_tower_late': TwoTowerLate, 'gated_fusion': GatedFusion,
+                 'scalar_dot_gate': ScalarDotGateFusion}
+
+
+def _fusion_levels(dims):
+    """Fusion levels for a trial; the two-tower levels need a target block."""
+    return ['early_concat'] + (list(FUSION_MODULE) if dims.get('prot', 0) > 0 else [])
+
+
+def _train_torch(model, forward_tr, forward_te, y_train, trial_seed, device, lr,
+                 weight_decay=0.0, epochs=100, patience_limit=15, batch_size=64):
     """Shared early-stopped training loop for the torch heads."""
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
     n_val = max(int(0.2 * len(y_train)), 10)
     rng = np.random.RandomState(trial_seed)
     idx = rng.permutation(len(y_train))
@@ -374,11 +484,11 @@ def _train_torch(model, forward_tr, forward_te, y_train, trial_seed, device, lr)
     pos_w = torch.tensor([pw], device=device)
     shuffle = np.random.RandomState(trial_seed)
     best_auroc, best_state, patience = -1, None, 0
-    for _ in range(100):
+    for _ in range(epochs):
         model.train()
         perm = torch.from_numpy(tr_idx[shuffle.permutation(len(tr_idx))])
-        for b_start in range(0, len(perm), 64):
-            b = perm[b_start:b_start + 64]
+        for b_start in range(0, len(perm), batch_size):
+            b = perm[b_start:b_start + batch_size]
             logits = forward_tr(model, b)
             loss = torch.nn.functional.binary_cross_entropy_with_logits(
                 logits, y_t[b], pos_weight=pos_w)
@@ -395,7 +505,7 @@ def _train_torch(model, forward_tr, forward_te, y_train, trial_seed, device, lr)
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
         else:
             patience += 1
-        if patience >= 15:
+        if patience >= patience_limit:
             break
     if best_state:
         model.load_state_dict(best_state)
@@ -404,10 +514,24 @@ def _train_torch(model, forward_tr, forward_te, y_train, trial_seed, device, lr)
         return torch.sigmoid(forward_te(model)).cpu().numpy()
 
 
+def _fusion_predict(fusion, X_train, X_test, dims, y_train, trial_seed, device,
+                    proj, dropout, lr, wd, epochs, patience, batch_size):
+    """Train a two-tower fusion module on the separated mol and prot blocks."""
+    mol_dim, prot_dim = dims['mol'], dims['prot']
+    model = FUSION_MODULE[fusion](mol_dim, prot_dim, proj=proj, dropout=dropout).to(device)
+    ml_tr = torch.from_numpy(X_train[:, :mol_dim].astype(np.float32)).to(device)
+    pt_tr = torch.from_numpy(X_train[:, mol_dim:mol_dim + prot_dim].astype(np.float32)).to(device)
+    ml_te = torch.from_numpy(X_test[:, :mol_dim].astype(np.float32)).to(device)
+    pt_te = torch.from_numpy(X_test[:, mol_dim:mol_dim + prot_dim].astype(np.float32)).to(device)
+    return _train_torch(model, lambda m, b: m(ml_tr[b], pt_tr[b]),
+                        lambda m: m(ml_te, pt_te), y_train, trial_seed, device, lr,
+                        weight_decay=wd, epochs=epochs, patience_limit=patience,
+                        batch_size=batch_size)
+
+
 def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device):
     """Build the trial's head, train it, and return test-set probabilities."""
     head = trial.suggest_categorical('head_type', ['rf', 'xgboost', 'mlp', 'attention'])
-    use_ternary = trial.suggest_categorical('ternary_attention', [True, False])
 
     if head == 'rf':
         n_est = trial.suggest_categorical('rf_n_estimators', [100, 200, 500])
@@ -416,7 +540,7 @@ def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device)
         min_leaf = trial.suggest_int('rf_min_samples_leaf', 2, 10)
         rf = RandomForestClassifier(
             n_estimators=n_est, max_depth=max_depth, min_samples_leaf=min_leaf,
-            class_weight='balanced', random_state=trial_seed, n_jobs=-1)
+            class_weight='balanced', random_state=trial_seed, n_jobs=NJOBS)
         rf.fit(X_train, y_train)
         prob = rf.predict_proba(X_test)
         return prob[:, 1] if rf.classes_[1] == 1 else 1 - prob[:, 0]
@@ -426,22 +550,38 @@ def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device)
         max_depth = trial.suggest_int('xgb_max_depth', 3, 10)
         eta = trial.suggest_float('xgb_eta', 0.01, 0.3, log=True)
         subsample = trial.suggest_float('xgb_subsample', 0.5, 1.0)
+        # first choice is the xgboost default, so a replayed config lacking the
+        # knob reproduces its original (undeepened) training regime
+        colsample = trial.suggest_categorical('xgb_colsample_bytree', [1.0, 0.9, 0.8, 0.7, 0.6, 0.5])
+        min_child_weight = trial.suggest_categorical('xgb_min_child_weight', [1, 3, 5, 7, 10])
+        reg_alpha = trial.suggest_categorical('xgb_reg_alpha', [0.0, 1e-3, 1e-2, 1e-1, 1.0, 10.0])
+        reg_lambda = trial.suggest_categorical('xgb_reg_lambda', [1.0, 0.0, 1e-2, 1e-1, 10.0])
         n_rounds = trial.suggest_categorical('xgb_n_rounds', [100, 200, 300])
         spw = float((y_train == 0).sum() / max((y_train == 1).sum(), 1))
         clf = xgb.XGBClassifier(
             n_estimators=n_rounds, max_depth=max_depth, learning_rate=eta,
-            subsample=subsample, scale_pos_weight=spw, eval_metric='logloss',
-            n_jobs=-1, verbosity=0, random_state=trial_seed)
+            subsample=subsample, colsample_bytree=colsample,
+            min_child_weight=min_child_weight, reg_alpha=reg_alpha,
+            reg_lambda=reg_lambda, scale_pos_weight=spw, eval_metric='logloss',
+            n_jobs=NJOBS, verbosity=0, random_state=trial_seed)
         clf.fit(X_train, y_train)
         return clf.predict_proba(X_test)[:, 1]
 
     if head == 'mlp':
-        n_layers = trial.suggest_int('mlp_layers', 1, 3)
+        fusion = trial.suggest_categorical('fusion', _fusion_levels(dims))
         hidden = trial.suggest_categorical('mlp_hidden', [64, 128, 256])
         dropout = trial.suggest_float('mlp_dropout', 0.0, 0.5)
         lr = trial.suggest_float('mlp_lr', 1e-4, 1e-2, log=True)
-        trial.suggest_categorical('mlp_batch_size', [32, 64, 128])
+        # first choices reproduce the prior mlp regime (wd 0, 100 epochs, patience 15)
+        wd = trial.suggest_float('mlp_weight_decay', 0.0, 1e-2)
+        epochs = trial.suggest_categorical('mlp_epochs', [100, 50, 200])
+        patience = trial.suggest_categorical('mlp_patience', [15, 5, 10, 20])
+        batch_size = trial.suggest_categorical('mlp_batch_size', [32, 64, 128])
         torch.manual_seed(trial_seed)
+        if fusion != 'early_concat':
+            return _fusion_predict(fusion, X_train, X_test, dims, y_train, trial_seed,
+                                   device, hidden, dropout, lr, wd, epochs, patience, batch_size)
+        n_layers = trial.suggest_int('mlp_layers', 1, 3)
         layers, in_d = [], X_train.shape[1]
         for i in range(n_layers):
             layers += [torch.nn.Linear(in_d if i == 0 else hidden, hidden),
@@ -451,9 +591,12 @@ def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device)
         tr_X = torch.from_numpy(X_train.astype(np.float32)).to(device)
         te_X = torch.from_numpy(X_test.astype(np.float32)).to(device)
         return _train_torch(model, lambda m, b: m(tr_X[b]).squeeze(-1),
-                            lambda m: m(te_X).squeeze(-1), y_train, trial_seed, device, lr)
+                            lambda m: m(te_X).squeeze(-1), y_train, trial_seed, device, lr,
+                            weight_decay=wd, epochs=epochs, patience_limit=patience,
+                            batch_size=batch_size)
 
     # attention head
+    use_ternary = trial.suggest_categorical('ternary_attention', [True, False])
     lr = trial.suggest_float('attn_lr', 1e-4, 1e-2, log=True)
     dropout = trial.suggest_float('attn_dropout', 0.0, 0.5)
     torch.manual_seed(trial_seed)
@@ -493,12 +636,318 @@ def load_corpus():
         df['target_uniprot'].astype(str).values
 
 
-def evaluate_trial(trial, trial_seed, device, df, y, targets, eligible_15):
+def _lvl(level, active=True, conditional_on=None, requires_input=None, reason=None):
+    return dict(level=level, active=bool(active), conditional_on=conditional_on,
+                requires_input=requires_input, reason_if_inactive=reason)
+
+
+def _determinism():
+    """Per-configuration bit-reproducibility. The TPE sampler seed and the per-trial
+    model seed are the only controls that can be set without changing a result;
+    where a configuration stays non-deterministic that is recorded, not implied away."""
+    return [
+        dict(configuration='xgboost', bit_reproducible=True,
+             reason='deterministic given random_state; the histogram builder does not '
+                    'depend on the worker count'),
+        dict(configuration='random_forest', bit_reproducible=False,
+             reason=f'random_state is fixed, but parallel float summation across the '
+                    f'PB_NJOBS={NJOBS} workers reorders reductions: bit-identical only at '
+                    f'one worker, differing at the order of 1e-16 above it'),
+        dict(configuration='cuda_heads: mlp, attention, fusion, graph', bit_reproducible=False,
+             reason='the per-trial torch seed is set, but CUDA kernels are not guaranteed '
+                    'deterministic and torch.use_deterministic_algorithms is left off because '
+                    'enabling it would change results or raise for the ops used'),
+    ]
+
+
+def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random):
+    """The reachable space a run would explore: every dimension, its levels, which
+    are active, which inactive and why, each level's conditionality, and the budget.
+    Recorded as study metadata so a reader reconstructs the space without the code."""
+    has_dc50 = bool(df['dc50_nm'].notna().any())
+    has_dmax = bool(df['dmax_pct'].notna().any())
+    enc_reason = None if enable_encoder_finetune else 'the --enable-encoder-finetune opt-in flag is off'
+    enc_input = 'encoder checkpoint as named in build_embeddings.py (ChemBERTa/MoLFormer, ESM-2)'
+    dims = [
+        dict(name='mol_encoder', conditional=False, levels=[
+            _lvl('morgan_1024_r2'), _lvl('morgan_2048_r2'), _lvl('maccs_167'),
+            _lvl('rdkit_200'),
+            _lvl('chemberta', os.path.exists(f'{EMB_DIR}/{MOL_FILE["chemberta"]}'),
+                 requires_input=f'{EMB_DIR}/{MOL_FILE["chemberta"]}',
+                 reason=None if os.path.exists(f'{EMB_DIR}/{MOL_FILE["chemberta"]}') else 'matrix absent'),
+            _lvl('molformer', os.path.exists(f'{EMB_DIR}/{MOL_FILE["molformer"]}'),
+                 requires_input=f'{EMB_DIR}/{MOL_FILE["molformer"]}',
+                 reason=None if os.path.exists(f'{EMB_DIR}/{MOL_FILE["molformer"]}') else 'matrix absent')]),
+        dict(name='prot_encoder', conditional=False, levels=(
+            [_lvl('none')]
+            + [_lvl(k, os.path.exists(f'{EMB_DIR}/{PROT_FILE[k]}'),
+                    requires_input=f'{EMB_DIR}/{PROT_FILE[k]}',
+                    reason=None if os.path.exists(f'{EMB_DIR}/{PROT_FILE[k]}') else 'matrix absent')
+               for k in PROT_FILE])),
+        dict(name='fragment_mode', conditional=False, levels=[
+            _lvl('none'), _lvl('warhead_only'), _lvl('e3_only'), _lvl('linker_only'),
+            _lvl('all_fragments')]),
+        dict(name='fusion', conditional=True, levels=[
+            _lvl('early_concat'),
+            _lvl('two_tower_late', conditional_on='head_type=mlp and prot_encoder!=none',
+                 requires_input='target embedding block'),
+            _lvl('gated_fusion', conditional_on='head_type=mlp and prot_encoder!=none',
+                 requires_input='target embedding block'),
+            _lvl('scalar_dot_gate', conditional_on='head_type=mlp and prot_encoder!=none',
+                 requires_input='target embedding block'),
+            _lvl('cross_attention', active=False,
+                 conditional_on='head_type=mlp and prot_encoder!=none',
+                 requires_input='a per-residue target representation (the release has only mean-pooled target vectors)',
+                 reason='genuine multi-position cross-attention needs per-residue target '
+                        'states; positions are not fabricated by tiling the pooled vector')]),
+        dict(name='encoder_mode', conditional=True, levels=[
+            _lvl('frozen'),
+            _lvl('finetune_last_k', enable_encoder_finetune,
+                 conditional_on='--enable-encoder-finetune', requires_input=enc_input, reason=enc_reason),
+            _lvl('full_finetune', enable_encoder_finetune,
+                 conditional_on='--enable-encoder-finetune', requires_input=enc_input, reason=enc_reason)]),
+        dict(name='ligand_encoder', conditional=False, levels=[
+            _lvl('none'), _lvl('gin', requires_input='SMILES + torch_geometric'),
+            _lvl('mpnn', requires_input='SMILES + torch_geometric')]),
+        dict(name='objective', conditional=False, levels=[
+            _lvl('binary'),
+            _lvl('regression_pdc50', has_dc50, requires_input='dc50_nm values',
+                 reason=None if has_dc50 else 'dc50_nm is entirely null'),
+            _lvl('regression_dmax', has_dmax, requires_input='dmax_pct values',
+                 reason=None if has_dmax else 'dmax_pct is entirely null'),
+            _lvl('multitask_dc50_dmax', has_dc50 and has_dmax,
+                 requires_input='dc50_nm and dmax_pct values',
+                 reason=None if (has_dc50 and has_dmax) else 'dc50_nm and dmax_pct are entirely null'),
+            _lvl('ordinal', has_dc50, requires_input='dc50_nm values (binned to ordinal potency)',
+                 reason=None if has_dc50 else 'dc50_nm is entirely null')]),
+        dict(name='structure_block', conditional=False, levels=[
+            _lvl('none')] + [
+            _lvl(b, os.path.exists(STRUCTURE_FILE[b]), requires_input=STRUCTURE_FILE[b],
+                 reason=None if os.path.exists(STRUCTURE_FILE[b]) else 'structural feature matrix absent')
+            for b in STRUCTURE_FILE]),
+        dict(name='e3_onehot', conditional=False, levels=[_lvl(True), _lvl(False)]),
+        dict(name='rdkit_desc', conditional=False, levels=[_lvl(True), _lvl(False)]),
+        dict(name='admet_features', conditional=False, levels=[_lvl(True), _lvl(False)]),
+        dict(name='warhead_transfer', conditional=False, levels=[_lvl(True), _lvl(False)]),
+        dict(name='normalize', conditional=False, levels=[_lvl(True), _lvl(False)]),
+        dict(name='head_type', conditional=False, levels=[
+            _lvl('rf'), _lvl('xgboost'), _lvl('mlp'), _lvl('attention')]),
+        dict(name='ternary_attention', conditional=True, levels=[
+            _lvl(True, conditional_on='head_type=attention'),
+            _lvl(False, conditional_on='head_type=attention')]),
+    ]
+    return dict(trial_budget=dict(n_trials=int(n_trials), n_random=int(n_random)),
+                dimensions=dims, determinism=_determinism())
+
+
+def active_levels(space, name):
+    """Active level names for a dimension, as the sampler must restrict to them."""
+    dim = next(d for d in space['dimensions'] if d['name'] == name)
+    return [l['level'] for l in dim['levels'] if l['active']]
+
+
+def _graph_objective(trial, arch, trial_seed, device, df, y, targets, eligible_15):
+    """LOTO objective for a trainable graph ligand encoder, reusing graph_heads."""
+    from experiments.graph_heads import GraphHead  # reused, not reimplemented
+    gh = GraphHead({'gin': 'gin', 'mpnn': 'dmpnn'}[arch],
+                   df['smiles'].values, y, device=device)
+    aurocs, dropped = [], []
+    for uid in eligible_15:
+        te = targets == uid
+        if len(np.unique(y[te])) < 2:
+            dropped.append(uid)
+            continue
+        tr_idx, te_idx = np.where(~te)[0], np.where(te)[0]
+        prob = gh.fit_predict(tr_idx, te_idx, trial_seed)
+        aurocs.append(auroc_defined(y[te], prob))
+    if not aurocs:
+        raise ValueError(f'trial {trial.number}: every representative target was single-class')
+    trial.set_user_attr('ligand_encoder', arch)
+    trial.set_user_attr('trial_seed', trial_seed)
+    trial.set_user_attr('n_folds_dropped', len(dropped))
+    return float(np.mean(aurocs))
+
+
+def _objective_targets(objective, df):
+    """Continuous targets and out-dim for a non-binary objective; a null column is
+    an error, never imputed. Inactive here because dc50_nm/dmax_pct are null."""
+    def col(name):
+        v = df[name].to_numpy(dtype=np.float64)
+        if not np.isfinite(v).any():
+            raise ValueError(f'objective {objective!r} needs {name}, which is entirely null')
+        return v
+    if objective == 'regression_pdc50':
+        return (-np.log10(col('dc50_nm') * 1e-9)).astype(np.float32).reshape(-1, 1), 'reg', 1
+    if objective == 'regression_dmax':
+        return (col('dmax_pct') / 100.0).astype(np.float32).reshape(-1, 1), 'reg', 1
+    if objective == 'multitask_dc50_dmax':
+        T = np.column_stack([-np.log10(col('dc50_nm') * 1e-9), col('dmax_pct') / 100.0])
+        return T.astype(np.float32), 'reg', 2
+    if objective == 'ordinal':
+        v = col('dc50_nm')
+        edges = np.nanpercentile(v[np.isfinite(v)], [33.3, 66.6])
+        return np.digitize(v, edges).astype(np.float32).reshape(-1, 1), 'ordinal', 2
+    raise ValueError(f'unknown objective {objective!r}')
+
+
+def _spearman(a, b):
+    """Spearman rank correlation; a constant ranking makes it undefined (error)."""
+    a, b = np.asarray(a).reshape(-1), np.asarray(b).reshape(-1)
+    ra = np.argsort(np.argsort(a)).astype(np.float64)
+    rb = np.argsort(np.argsort(b)).astype(np.float64)
+    ra, rb = ra - ra.mean(), rb - rb.mean()
+    d = np.sqrt((ra ** 2).sum() * (rb ** 2).sum())
+    if d == 0:
+        raise ValueError('spearman undefined: a constant ranking')
+    return float((ra * rb).sum() / d)
+
+
+def _train_continuous(kind, out_dim, X_train, T_train, X_test, trial, trial_seed, device):
+    """MSE (regression/multitask) or cumulative-link (ordinal) neural head."""
+    hidden = trial.suggest_categorical('obj_hidden', [64, 128, 256])
+    dropout = trial.suggest_float('obj_dropout', 0.0, 0.5)
+    lr = trial.suggest_float('obj_lr', 1e-4, 1e-2, log=True)
+    n_out = out_dim if kind == 'reg' else out_dim  # ordinal out_dim is K-1 thresholds
+    torch.manual_seed(trial_seed)
+    model = torch.nn.Sequential(
+        torch.nn.Linear(X_train.shape[1], hidden), torch.nn.ReLU(),
+        torch.nn.Dropout(dropout), torch.nn.Linear(hidden, n_out)).to(device)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    xb = torch.from_numpy(X_train.astype(np.float32)).to(device)
+    if kind == 'ordinal':
+        thr = torch.arange(out_dim, device=device).float()
+        tb = (torch.from_numpy(T_train).to(device) > thr).float()  # cumulative targets
+    else:
+        tb = torch.from_numpy(T_train.astype(np.float32)).to(device)
+    for _ in range(100):
+        model.train(); opt.zero_grad()
+        out = model(xb)
+        loss = (torch.nn.functional.binary_cross_entropy_with_logits(out, tb)
+                if kind == 'ordinal' else torch.nn.functional.mse_loss(out, tb))
+        loss.backward(); opt.step()
+    model.eval()
+    with torch.no_grad():
+        p = model(torch.from_numpy(X_test.astype(np.float32)).to(device))
+        if kind == 'ordinal':
+            p = torch.sigmoid(p).sum(dim=1, keepdim=True)  # expected level
+        return p.cpu().numpy()
+
+
+def _objective_loto(trial, objective, trial_seed, device, df, y, targets, eligible_15):
+    """LOTO objective for a non-binary formulation, scored by Spearman rank.
+    Unreachable in this release: it is gated on continuous labels that are null."""
+    T, kind, out_dim = _objective_targets(objective, df)
+    X, dims = build_features(trial, df)
+    finite = np.isfinite(T).all(axis=1)
+    scores, dropped = [], []
+    for uid in eligible_15:
+        te = targets == uid
+        trm, tem = (~te) & finite, te & finite
+        if tem.sum() < 2 or trm.sum() < 10:
+            dropped.append(uid); continue
+        pred = _train_continuous(kind, out_dim, X[trm], T[trm], X[tem], trial, trial_seed, device)
+        per_task = [_spearman(T[tem][:, j], pred[:, min(j, pred.shape[1] - 1)])
+                    for j in range(T.shape[1])]
+        scores.append(float(np.mean(per_task)))
+    if not scores:
+        raise ValueError(f'trial {trial.number}: no fold carried continuous labels')
+    trial.set_user_attr('objective', objective)
+    trial.set_user_attr('trial_seed', trial_seed)
+    return float(np.mean(scores))
+
+
+class FinetuneEncoderHead(torch.nn.Module):
+    """A pretrained encoder (CLM over SMILES or ESM-2 over sequences) with a
+    classifier head; encoder_mode sets which encoder layers carry gradients."""
+
+    def __init__(self, hf_name, encoder_mode, last_k=2, trust_remote_code=False):
+        super().__init__()
+        from transformers import AutoModel, AutoTokenizer
+        self.tok = AutoTokenizer.from_pretrained(hf_name, trust_remote_code=trust_remote_code)
+        self.enc = AutoModel.from_pretrained(hf_name, trust_remote_code=trust_remote_code)
+        self._set_trainable(encoder_mode, last_k)
+        self.cls = torch.nn.Linear(self.enc.config.hidden_size, 1)
+
+    def _set_trainable(self, encoder_mode, last_k):
+        if encoder_mode == 'full_finetune':
+            return
+        for p in self.enc.parameters():
+            p.requires_grad = False
+        if encoder_mode == 'finetune_last_k':
+            layers = self.enc.encoder.layer  # last_k transformer blocks unfrozen
+            for blk in layers[-last_k:]:
+                for p in blk.parameters():
+                    p.requires_grad = True
+
+    def forward(self, texts, device, maxlen=512):
+        b = self.tok(list(texts), return_tensors='pt', padding=True,
+                     truncation=True, max_length=maxlen).to(device)
+        h = self.enc(**b).last_hidden_state
+        m = b['attention_mask'].unsqueeze(-1).float()
+        pooled = (h * m).sum(1) / m.sum(1)
+        return self.cls(pooled).squeeze(-1)
+
+
+def _encoder_finetune_objective(trial, encoder_mode, objective, trial_seed, device,
+                                df, y, targets, eligible_15):
+    """LOTO objective that finetunes a pretrained encoder end-to-end. Gated behind
+    --enable-encoder-finetune; needs the checkpoint build_embeddings.py names."""
+    if objective != 'binary':
+        raise NotImplementedError('encoder finetuning is implemented for the binary objective only')
+    enc = trial.suggest_categorical('finetune_encoder', ['chemberta', 'molformer', 'esm2_650M'])
+    last_k = trial.suggest_int('finetune_last_k', 1, 6)
+    lr = trial.suggest_float('finetune_lr', 1e-6, 1e-4, log=True)
+    hf = {'chemberta': ('seyonec/ChemBERTa-zinc-base-v1', False),
+          'molformer': ('ibm-research/MoLFormer-XL-both-10pct', True),
+          'esm2_650M': ('facebook/esm2_t33_650M_UR50D', False)}[enc]
+    smiles = df['smiles'].astype(str).values
+    import json
+    seqs = json.load(open('data/target_sequences.json')) if enc.startswith('esm2') else None
+    aurocs, dropped = [], []
+    for uid in eligible_15:
+        te = targets == uid
+        if len(np.unique(y[te])) < 2:
+            dropped.append(uid); continue
+        tr_idx, te_idx = np.where(~te)[0], np.where(te)[0]
+        model = FinetuneEncoderHead(hf[0], encoder_mode, last_k, hf[1]).to(device)
+        opt = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=lr)
+        texts = seqs and [seqs[str(targets[i]).split('/')[0]] for i in range(len(targets))] or smiles
+        yt = torch.from_numpy(y.astype(np.float32)).to(device)
+        for _ in range(3):  # a few epochs; finetuning is minutes per trial
+            model.train()
+            for s in range(0, len(tr_idx), 8):
+                b = tr_idx[s:s + 8]
+                opt.zero_grad()
+                loss = torch.nn.functional.binary_cross_entropy_with_logits(
+                    model([texts[i] for i in b], device), yt[torch.from_numpy(b)])
+                loss.backward(); opt.step()
+        model.eval()
+        with torch.no_grad():
+            prob = torch.sigmoid(model([texts[i] for i in te_idx], device)).cpu().numpy()
+        aurocs.append(auroc_defined(y[te], prob))
+    if not aurocs:
+        raise ValueError(f'trial {trial.number}: every representative target was single-class')
+    trial.set_user_attr('encoder_mode', encoder_mode)
+    trial.set_user_attr('trial_seed', trial_seed)
+    return float(np.mean(aurocs))
+
+
+def evaluate_trial(trial, trial_seed, device, df, y, targets, eligible_15, space):
     """Mean LOTO AUROC over the representative targets for one trial."""
+    lig = trial.suggest_categorical('ligand_encoder', active_levels(space, 'ligand_encoder'))
+    if lig != 'none':
+        return _graph_objective(trial, lig, trial_seed, device, df, y, targets, eligible_15)
+    objective = trial.suggest_categorical('objective', active_levels(space, 'objective'))
+    encoder_mode = trial.suggest_categorical('encoder_mode', active_levels(space, 'encoder_mode'))
+    if encoder_mode != 'frozen':
+        return _encoder_finetune_objective(trial, encoder_mode, objective, trial_seed,
+                                           device, df, y, targets, eligible_15)
+    if objective != 'binary':
+        return _objective_loto(trial, objective, trial_seed, device, df, y, targets, eligible_15)
     X, dims = build_features(trial, df)
     use_wt = dims.get('use_warhead_transfer', False)
     Xwh = warhead_morgan(df['smiles'].values) if use_wt else None
-    aurocs, dropped = [], []
+    per_target, dropped = {}, []
     for uid in eligible_15:
         te = targets == uid
         tr = ~te
@@ -512,16 +961,21 @@ def evaluate_trial(trial, trial_seed, device, df, y, targets, eligible_15):
             X_tr = np.column_stack([X_tr, a])
             X_te = np.column_stack([X_te, b])
         prob = train_and_predict(trial, X_tr, y[tr], X_te, dims, trial_seed, device)
-        aurocs.append(auroc_defined(y[te], prob))
-    if not aurocs:
+        per_target[str(uid)] = float(auroc_defined(y[te], prob))
+    if not per_target:
         raise ValueError(
             f'trial {trial.number}: every representative target was single-class, '
             f'{len(dropped)} folds dropped, so the objective has no value to carry')
+    # the trial-population analysis reads these per-trial target scores and count
+    trial.set_user_attr('per_target_aurocs', per_target)
+    trial.set_user_attr('n_targets_evaluated', len(per_target))
     trial.set_user_attr('feature_dims', dims)
     trial.set_user_attr('trial_seed', trial_seed)
     trial.set_user_attr('n_folds_dropped', len(dropped))
-    trial.set_user_attr('folds_dropped', dropped)
-    return float(np.mean(aurocs))
+    return float(np.mean(list(per_target.values())))
+
+
+RERUN_DIR = 'data/hpo_rerun'  # a rerun writes here, never the deposited data/hpo/
 
 
 def run_search(args):
@@ -530,16 +984,22 @@ def run_search(args):
     eligible = set(targets)
     eligible_15 = [t for t in HPO_TARGETS_15 if t in eligible]
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
-    storage = f'sqlite:///data/hpo/hpo_v2_seed{args.hpo_seed}.db'
+    space = search_space_manifest(df, args.enable_encoder_finetune, args.n_trials, args.n_random)
+    out_dir = args.storage_dir
+    if os.path.abspath(out_dir) == os.path.abspath('data/hpo'):
+        raise ValueError('data/hpo holds the deposited studies; a rerun must use another directory')
+    os.makedirs(out_dir, exist_ok=True)
+    storage = f'sqlite:///{out_dir}/hpo_v2_seed{args.hpo_seed}.db'
     sampler = TPESampler(n_startup_trials=args.n_random, seed=args.hpo_seed)
     study = optuna.create_study(study_name=f'hpo_v2_seed{args.hpo_seed}',
                                 storage=storage, sampler=sampler,
                                 direction='maximize', load_if_exists=True)
+    study.set_user_attr('search_space', space)  # the reachable space, for Part 3 readers
     remaining = max(0, args.n_trials - len(study.trials))
 
     def objective(trial):
         return evaluate_trial(trial, args.hpo_seed * 1000 + trial.number,
-                              device, df, y, targets, eligible_15)
+                              device, df, y, targets, eligible_15, space)
 
     t0 = time.time()
     study.optimize(objective, n_trials=remaining)
@@ -547,20 +1007,23 @@ def run_search(args):
           f'{study.best_value:.4f}, {time.time() - t0:.0f}s', file=sys.stderr)
 
 
-def main():
-    ap = argparse.ArgumentParser(description='HPO V2 search (disabled by default)')
+def add_search_args(ap):
+    """Register the search flags on a parser; shared with reproduce.py --hpo-search
+    so the suite keeps a single entry point."""
     # names the study and fixes the TPE sampler; a per-search design constant,
     # not the evaluation run-seed list
     ap.add_argument('--hpo-seed', type=int, default=0)
     ap.add_argument('--n-trials', type=int, default=1000)
     ap.add_argument('--n-random', type=int, default=500)
-    ap.parse_args()
-    raise SearchUnavailableError(
-        'A fresh HPO search needs a CUDA device and the cached embedding matrices '
-        'under data/embeddings/, and is not part of the default reproduction '
-        'suite. The deposited studies data/hpo/hpo_v2_seed{0,1,2}.db are the '
-        'search output; validate them with experiments/hpo_validate.py and '
-        'analyse them with experiments/hpo_trials.py and experiments/hpo_fanova.py.')
+    ap.add_argument('--storage-dir', default=RERUN_DIR)
+    # finetuning turns a trial from seconds into minutes and needs encoder
+    # checkpoints, so the finetune levels are reachable only behind this flag
+    ap.add_argument('--enable-encoder-finetune', action='store_true')
+    return ap
+
+
+def main():
+    run_search(add_search_args(argparse.ArgumentParser(description='HPO V2 search')).parse_args())
 
 
 if __name__ == '__main__':
