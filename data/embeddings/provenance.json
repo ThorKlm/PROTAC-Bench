@@ -1,0 +1,96 @@
+{
+ "protein_model": "facebook/esm2_t33_650M_UR50D",
+ "protein_revision": "08e4846e537177426273712802403f7ba8261b6c",
+ "protein_dim": 1280,
+ "protein_rows": 173,
+ "molecule_model": "seyonec/ChemBERTa-zinc-base-v1",
+ "molecule_revision": "761d6a18cf99db371e0b43baf3e2d21b3e865a20",
+ "molecule_dim": 768,
+ "molecule_rows": 10748,
+ "pooling": "attention-masked mean of final hidden states",
+ "dtype": "float32",
+ "protein_maxlen": 1022,
+ "molecule_maxlen": 512,
+ "matrices": {
+  "chemberta_rows.npy": {
+   "model": "seyonec/ChemBERTa-zinc-base-v1",
+   "revision": "761d6a18cf99db371e0b43baf3e2d21b3e865a20",
+   "dim": 768,
+   "rows": 10748,
+   "maxlen": 512,
+   "kind": "molecule"
+  },
+  "esm2_650m_targets.npy": {
+   "model": "facebook/esm2_t33_650M_UR50D",
+   "revision": "08e4846e537177426273712802403f7ba8261b6c",
+   "dim": 1280,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "esm2_8m_targets.npy": {
+   "model": "facebook/esm2_t6_8M_UR50D",
+   "revision": "c731040fcd8d73dceaa04b0a8e6329b345b0f5df",
+   "dim": 320,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "esm2_35m_targets.npy": {
+   "model": "facebook/esm2_t12_35M_UR50D",
+   "revision": "6fbf070e65b0b7291e7bbcd451118c216cff79d8",
+   "dim": 480,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "esm2_150m_targets.npy": {
+   "model": "facebook/esm2_t30_150M_UR50D",
+   "revision": "a695f6045e2e32885fa60af20c13cb35398ce30c",
+   "dim": 640,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "molformer_rows.npy": {
+   "model": "ibm-research/MoLFormer-XL-both-10pct",
+   "revision": "361063d0ad524ef77cf39b08469f6be770dc550f",
+   "dim": 768,
+   "rows": 10748,
+   "maxlen": 512,
+   "kind": "molecule"
+  },
+  "esm2_3b_targets.npy": {
+   "model": "facebook/esm2_t36_3B_UR50D",
+   "revision": "476b639933c8baad5ad09a60ac1a87f987b656fc",
+   "dim": 2560,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "ankh_large_targets.npy": {
+   "model": "ElnaggarLab/ankh-large",
+   "revision": "74b371dbfa3ee0a05d32ae74df0c2e0b82d6b9a6",
+   "dim": 1536,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "prostt5_targets.npy": {
+   "model": "Rostlab/ProstT5",
+   "revision": "d7d097d5bf9a993ab8f68488b4681d6ca70db9e5",
+   "dim": 1024,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  },
+  "prot_t5_xl_targets.npy": {
+   "model": "Rostlab/prot_t5_xl_uniref50",
+   "revision": "973be27c52ee6474de9c945952a8008aeb2a1a73",
+   "dim": 1024,
+   "rows": 173,
+   "maxlen": 1022,
+   "kind": "protein"
+  }
+ }
+}
