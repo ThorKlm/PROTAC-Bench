@@ -4,7 +4,7 @@ Benchmark corpus and evaluation suite for PROTAC degradation activity prediction
 
 ## Setup
 
-Python 3.12.16. A CUDA device is required for the graph-head and protein-language-model experiments.
+Python 3.12.16. A CUDA device is required for the graph-head experiments.
 
     python -m venv .venv
     .venv/bin/pip install -r requirements.txt
@@ -41,9 +41,9 @@ Before the experiments run, the entry point builds any missing inputs from the
 corpus: the leave-one-target-out and leave-one-family-out fold files, and the
 ChemBERTa and ESM-2 embedding matrices (downloading two checkpoints on first
 run). `PB_NJOBS` sets the number of worker processes for the forest arms. The
-graph-head and protein-language-model experiments require a CUDA device and
-raise a named error without one; an experiment whose input is absent fails by
-name rather than being silently skipped.
+graph-head experiments require a CUDA device and raise a named error without
+one; an experiment whose input is absent fails by name rather than being
+silently skipped.
 
 The LOTO and LOFO fold files are verified against a fresh rebuild at startup and fail by name if stale; the cross-publication and temporal-prospective fold files cannot be rebuilt without the unreleased `data/master_df.csv` and so are not checked.
 
@@ -96,7 +96,8 @@ The dataset is described in `data/croissant.json` and released under
     data/cross_lab_folds.json, data/temporal_prospective_folds.json
                                cross-publication and temporal-prospective folds
     data/target_sequences.json UniProt sequences for the targets
-    data/embeddings/           ChemBERTa and ESM-2 matrices (deposited; experiments/build_embeddings.py rebuilds them when absent)
+    data/embeddings/           ChemBERTa, MolFormer and ESM-2 matrices with their provenance.json
+                               (deposited; experiments/build_embeddings.py rebuilds them when absent)
     data/hpo/                  the two deposited hyperparameter searches as Optuna databases, with
                                their analysis; the search itself is not rerun by the suite, which reads
                                these studies for the trial population, the importance decomposition and

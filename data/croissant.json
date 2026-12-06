@@ -145,7 +145,7 @@
    "@type": "cr:FileObject",
    "@id": "cross_lab_folds.json",
    "name": "cross_lab_folds.json",
-   "description": "Within-target cross-lab fold assignments. 36 targets with >=20 entries, >=3 publications (DOIs), and both classes present. For each (target, paper) holdout where the paper has >=5 entries and both classes, test_indices are the rows matching that target and DOI; train is everything else. Used by the lab-confound analysis (results/task14_within_target_cross_lab.json).",
+   "description": "Within-target cross-lab fold assignments. 36 targets with >=20 entries, >=3 publications (DOIs), and both classes present. For each (target, paper) holdout where the paper has >=5 entries and both classes, test_indices are the rows matching that target and DOI; train is everything else. Used by the lab-confound analysis (results/cross_publication.json).",
    "contentUrl": "data/cross_lab_folds.json",
    "encodingFormat": "application/json",
    "sha256": "4deef4d98b275a01936534281bfe26d87901de5a63ffed07c7a0012e9fabf101"
@@ -167,15 +167,6 @@
    "contentUrl": "data/admet_scores.csv",
    "encodingFormat": "text/csv",
    "sha256": "db5c33175ec6c1f1f9608cc230f655b2dd823b1e745df36e34d0616ec056d7e0"
-  },
-  {
-   "@type": "cr:FileObject",
-   "@id": "metadata.csv",
-   "name": "metadata.csv",
-   "description": "Per-compound publication and assay metadata: DOI, UniProt accession, cell line and readout fields.",
-   "contentUrl": "data/metadata.csv",
-   "encodingFormat": "text/csv",
-   "sha256": "664992eb953caffa8f97ca121488c21f7697076010c1b9a980addfaba931eb14"
   },
   {
    "@type": "cr:FileObject",

@@ -89,12 +89,13 @@ PROTOCOL_ARTEFACTS = ('protocols.json', 'protocols_bond_mpnn.json',
 PANEL = ('cell_1000', 'xgb_morgan', 'knn_morgan', 'chemberta', 'morgan_esm',
          'gin', 'bond_mpnn')
 GRAPH_HEADS = ('gin', 'bond_mpnn')
+# only the reference cell and the non-graph panel baselines are rendered on both cohorts
+DUAL_COHORT = frozenset(PANEL) - frozenset(GRAPH_HEADS)
 
 # the one-at-a-time configuration sweep; supplementary arms evaluate primary only
 OAT = ('oat_bits512', 'oat_bits1024', 'oat_radius3', 'oat_msl1', 'oat_cw_none',
        'oat_trees100', 'oat_all_defaults', 'oat_xgb_depth3', 'oat_xgb_depth10',
        'oat_xgb_lr003', 'oat_xgb_subsample08')
-PRIMARY_ONLY = frozenset(OAT)
 
 
 # core experiment 1: the resource
@@ -685,8 +686,8 @@ def run_core(seeds, resume, only=None):
     sel = [a for a in ARMS if not (only and a[0] != only)]
     print(f'{len(sel)} arms selected', file=sys.stderr)
     for name, spec, src, split in sel:
-        # arms on the LOTO target folds dispatch both cohorts, unless primary-only; a fixed fold family keeps its own
-        cohorts = COHORTS if (src is None and split is None and name not in PRIMARY_ONLY) else \
+        # only the reference cell and panel baselines dispatch both cohorts; every other arm is primary-only
+        cohorts = COHORTS if (src is None and split is None and name in DUAL_COHORT) else \
             (('primary', src, spec.get('exclusions', {}), split),)
         for cname, csrc, cexcl, csplit in cohorts:
             aspec = dict(spec, exclusions=cexcl) if cexcl else spec

@@ -389,6 +389,8 @@ def build_features(trial, df):
                 total=int(X.shape[1]), fragment_mode=fragment_mode,
                 structure_block=structure_block,
                 use_warhead_transfer=use_wt, use_e3_onehot=use_e3)
+    if fragment_mode != 'none':  # count the BRICS-undecomposable zero-vector rows into the trial record
+        dims['fragment_undecomposable'] = _CACHE['fragment_undecomposable']['n_rows']
     return X, dims
 
 
@@ -623,6 +625,7 @@ def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device)
         e3_tr = torch.from_numpy(X_train[:, e3_start:e3_start + e3_dim].astype(np.float32)).to(device)
         e3_te = torch.from_numpy(X_test[:, e3_start:e3_start + e3_dim].astype(np.float32)).to(device)
     else:
+        trial.set_user_attr('e3_block_padded', True)  # the absent e3 block zero-padded; recorded not hidden
         e3_tr = torch.zeros((len(X_train), e3_dim), device=device)
         e3_te = torch.zeros((len(X_test), e3_dim), device=device)
     return _train_torch(model, lambda m, b: m(mol_tr[b], e3_tr[b]),
