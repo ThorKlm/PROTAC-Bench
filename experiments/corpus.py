@@ -10,9 +10,11 @@ quantity whose input the release lacks is recorded absent with the reason.
 Written to results/corpus.json.
 """
 import json, os, sys
+from collections import defaultdict
 import numpy as np, pandas as pd
 sys.path.insert(0, '.')
-from src.cohort import load
+from rdkit import Chem
+from src.cohort import load, masks
 from src.families import FAMILY_MAP
 from src.engine import versions
 
@@ -46,6 +48,30 @@ def main():
                      source=CROSS_LAB)
     else:
         multi = dict(absent=True, reason=f'{CROSS_LAB} is not in the release')
+    # molecule skeleton sharing by truncated InChIKey over the primary cohort: the
+    # count shared across targets and the per-fold train-test overlap quantify the cold split
+    tg = c['tg']; cohort_set = set(c['cohort'])
+    sk = [None] * len(df)
+    for i, s in enumerate(c['smi']):
+        m = Chem.MolFromSmiles(str(s))
+        if m is not None:
+            sk[i] = Chem.MolToInchiKey(m)[:14]
+    by_skel = defaultdict(set)
+    for i, k in enumerate(sk):
+        if k is not None and tg[i] in cohort_set:
+            by_skel[k].add(tg[i])
+    overlap = {}
+    for t in c['cohort']:
+        trm, tem = masks(t, c)
+        tr_sk = {sk[i] for i in np.flatnonzero(trm) if sk[i] is not None}
+        te_sk = {sk[i] for i in np.flatnonzero(tem) if sk[i] is not None}
+        overlap[t] = int(len(te_sk & tr_sk))
+    skeleton_sharing = dict(
+        truncation='InChIKey first block (14 chars)', cohort='primary',
+        n_skeletons_shared_across_cohort_targets=int(sum(1 for ts in by_skel.values() if len(ts) >= 2)),
+        total_train_test_overlap=int(sum(overlap.values())),
+        n_folds_with_overlap=int(sum(1 for v in overlap.values() if v)),
+        per_fold_train_test_overlap=overlap)
     res = dict(n_rows=int(len(df)),
                n_unique_targets=int(df.target_uniprot.nunique()),
                n_unique_smiles=int(df.smiles.nunique()),
@@ -58,6 +84,7 @@ def main():
                target_family=dict(n_families=len(fam), n_unassigned=unassigned,
                                   composition={k: fam[k] for k in sorted(fam)}),
                multi_publication=multi,
+               skeleton_sharing=skeleton_sharing,
                n_targets_evaluable_loto=len(c['eligible']),
                _meta=dict(**versions()))
     json.dump(res, open(out, 'w'), indent=1)

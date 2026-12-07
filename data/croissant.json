@@ -145,7 +145,7 @@
    "@type": "cr:FileObject",
    "@id": "cross_lab_folds.json",
    "name": "cross_lab_folds.json",
-   "description": "Within-target cross-lab fold assignments. 36 targets with >=20 entries, >=3 publications (DOIs), and both classes present. For each (target, paper) holdout where the paper has >=5 entries and both classes, test_indices are the rows matching that target and DOI; train is everything else. Used by the lab-confound analysis (results/cross_publication.json).",
+   "description": "Within-target cross-lab fold assignments. 36 targets with >=20 entries, >=3 publications (DOIs), and both classes present. For each (target, paper) holdout where the paper has >=5 entries and both classes, test_indices are the rows matching that target and DOI; train is everything else. Used by the lab-confound analysis (results/cross_publication.json). Deposited input: it is built from the per-row publication metadata (the 'doi' column) in data/master_df.csv, which is not part of this release, so it cannot be regenerated or verified from the released corpus.",
    "contentUrl": "data/cross_lab_folds.json",
    "encodingFormat": "application/json",
    "sha256": "4deef4d98b275a01936534281bfe26d87901de5a63ffed07c7a0012e9fabf101"
@@ -154,7 +154,7 @@
    "@type": "cr:FileObject",
    "@id": "temporal_prospective_folds.json",
    "name": "temporal_prospective_folds.json",
-   "description": "Temporal prospective split. Train: rows with publication year < 2023 (1,866 entries). Test: rows with publication year == 2024 (132 entries). 2023 entries are excluded as a temporal gap year. pub_year derived from DOI mapping; rows without resolved pub_year are excluded from the split.",
+   "description": "Temporal prospective split. Train: rows with publication year < 2023 (1,866 entries). Test: rows with publication year == 2024 (132 entries). 2023 entries are excluded as a temporal gap year. pub_year derived from DOI mapping; rows without resolved pub_year are excluded from the split. Deposited input: pub_year derives from the per-row publication metadata in data/master_df.csv, which is not part of this release, so it cannot be regenerated or verified from the released corpus.",
    "contentUrl": "data/temporal_prospective_folds.json",
    "encodingFormat": "application/json",
    "sha256": "3aebd616cf64860561b264728a0d13e695f37b06a7bc4cc85320b2817f0b2b25"
@@ -163,7 +163,7 @@
    "@type": "cr:FileObject",
    "@id": "admet_scores.csv",
    "name": "admet_scores.csv",
-   "description": "7-property ADMET cascade scores for all 10,748 entries.",
+   "description": "7-property ADMET cascade scores for all 10,748 entries. Deposited input with no builder: it has no generator script in this release and cannot be regenerated from the released corpus; rebuilding it would require the original ADMET cascade scoring pipeline, which is not part of this release.",
    "contentUrl": "data/admet_scores.csv",
    "encodingFormat": "text/csv",
    "sha256": "db5c33175ec6c1f1f9608cc230f655b2dd823b1e745df36e34d0616ec056d7e0"

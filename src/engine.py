@@ -39,13 +39,22 @@ def model_for(spec, seed, rf):
                                     algorithm='brute', n_jobs=1)
     raise ValueError(f'unknown model {name!r}')
 
+def git_commit():
+    """Short HEAD commit, or an explicit recorded absence with its reason when
+    there is no git checkout (an archive release) or no git binary, so the run
+    proceeds and every artefact says why the commit is unknown."""
+    import subprocess
+    try:
+        r = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'],
+                           capture_output=True, text=True)
+    except FileNotFoundError:
+        return 'unknown: git binary not found'
+    return r.stdout.strip() if r.returncode == 0 else 'unknown: not a git checkout'
+
 def versions():
-    """Commit and library versions recorded beside every artefact. The commit is
-    required: git being unavailable is an error, not a placeholder."""
-    import subprocess, sys, numpy, sklearn
-    h = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'],
-                       capture_output=True, text=True, check=True).stdout.strip()
-    return dict(git_commit=h, python=sys.version.split()[0],
+    """Commit and library versions recorded beside every artefact."""
+    import sys, numpy, sklearn
+    return dict(git_commit=git_commit(), python=sys.version.split()[0],
                 numpy=numpy.__version__, sklearn=sklearn.__version__)
 
 def provenance(bits=2048, radius=2, spec=None):
@@ -181,6 +190,8 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
     items = folds if folds is not None else [(t, c['tg'] == t)
                                              for t in (cohort or c['cohort'])]
     ex = spec.get('exclusions', {})
+    # folds dropped before the loop for a single-class train or test split, named not just counted
+    prefiltered = [nm for nm, te in items if not usable_mask(te, c, **ex)]
     items = [(nm, te) for nm, te in items if usable_mask(te, c, **ex)]
     sparse = (spec.get('model', 'rf') == 'rf' and spec.get('morgan', True)
               and not spec.get('k', 0)
@@ -226,6 +237,7 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
                n_targets_paired=len(tg),
                n_folds_dropped={k: len(v) for k, v in drops.items()},
                folds_dropped={k: v for k, v in drops.items() if v},
+               n_folds_prefiltered=len(prefiltered), folds_prefiltered=prefiltered,
                per_seed_macro={str(s): round(m, 4) for s, m in zip(seeds, mac)},
                per_target={t: round(float(v), 4) for t, v in zip(tg, pt)},
                elapsed_min=round((time.time() - t0) / 60, 1), _meta={**meta(c, seeds, split=split, n_folds=len(items), exclusions=ex, cohort_name=cohort_name), **provenance(spec.get('nbits', 2048), spec.get('radius', 2), spec)})

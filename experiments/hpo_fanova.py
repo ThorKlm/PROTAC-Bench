@@ -1,6 +1,8 @@
-"""fANOVA parameter importance over the two deposited HPO studies.
+"""fANOVA parameter importance over the two HPO studies in the study directory.
 
-Reads data/hpo/hpo_v2_seed0/1.db and, per study, computes fANOVA importances
+Reads hpo_v2_seed0/1.db under the configured study directory (default
+data/hpo_rerun; the deposited studies are no longer shipped) and, per study,
+computes fANOVA importances
 with Optuna's evaluator. The evaluator operates over the hyperparameters defined
 in every completed trial; the conditional head-specific parameters (rf_*, xgb_*,
 mlp_*, attn_*) are not jointly defined over an adaptively sampled study, so a
@@ -30,8 +32,8 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 # the two deposited study seeds that name the searches, not the run-seed list
 from src.seeds import STUDY as SEEDS
-# study directory chosen by reproduce.py --hpo-dir (PB_HPO_DIR); default data/hpo
-HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo')
+# study directory chosen by reproduce.py --hpo-dir (PB_HPO_DIR); default the rerun dir
+HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo_rerun')
 DB = HPO_DIR + '/hpo_v2_seed{}.db'
 OUT = 'results/hpo_fanova.json'
 # fixes the fANOVA evaluator's internal forest; a single design constant

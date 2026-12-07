@@ -41,8 +41,8 @@ def protocol_ladder():
     if not (pr and dd and rt): return
     rows = [(k, pr['aggregate'][k]['pooled_mean'], pr['aggregate'][k]['across_seed_sd'])
             for k in sorted(pr['aggregate'])]
-    rows += [('loto_retained', rt['macro_auroc'], rt['seed_sd']),
-             ('loto_dedup', dd['macro_auroc'], dd['seed_sd'])]
+    rows += [('loto_retained', rt['macro_auroc'], rt['target_se']),
+             ('loto_dedup', dd['macro_auroc'], dd['target_se'])]
     sw = load('similarity_sweep.json')  # second panel: the similarity-resolution sweep
     fig, axes = plt.subplots(1, 2 if sw else 1, figsize=(7.4 if sw else 4.4, 2.6))
     ax = axes[0] if sw else axes
@@ -67,15 +67,17 @@ def architecture_panel():
     names = ('cell_1000', 'xgb_morgan', 'knn_morgan', 'chemberta', 'morgan_esm',
              'gin', 'bond_mpnn')
     ds = [(n, load(f'{n}.json')) for n in names]
-    ds = [(n, d) for n, d in ds if d]
+    ds = [(n, d) for n, d in ds if d and not d.get('absent')]
     if not ds: return
     fig, ax = plt.subplots(figsize=(4.2, 2.6))
     x = np.arange(len(ds))
     ax.bar(x, [d['macro_auroc'] for _, d in ds], yerr=[d['target_se'] for _, d in ds],
            capsize=2, color=C[0])
     ax.set_xticks(x)
-    ax.set_xticklabels([(d.get('_meta') or {}).get('model')
-                        or (d.get('spec') or {}).get('architecture') or n
+    # bond-MPNN is a simplified undirected bond-message net; a display label, not a stored key
+    lbl = lambda n, d: ((d.get('_meta') or {}).get('model')
+                        or (d.get('spec') or {}).get('architecture') or n)
+    ax.set_xticklabels(['bond-MPNN\n(undirected)' if lbl(n, d) == 'bond-MPNN' else lbl(n, d)
                         for n, d in ds], rotation=20, ha='right')
     ax.axhline(0.5, color='k', lw=0.6, ls=':'); ax.set_ylabel('macro AUROC')
     save(fig, 'architecture_panel.pdf')
@@ -104,14 +106,14 @@ def contribution_budget():
     lab = ['morgan', 'warhead', 'admet', 'shots']
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.0, 2.8))
     x = np.arange(len(cells))
-    a1.bar(x, [d['macro_auroc'] for _, d in cells], yerr=[d['seed_sd'] for _, d in cells],
+    a1.bar(x, [d['macro_auroc'] for _, d in cells], yerr=[d['target_se'] for _, d in cells],
            capsize=2, color=C[2])
     a1.set_xticks(x)
     a1.set_xticklabels(['+'.join(l for l, b in zip(lab, c) if b == '1') or 'none'
                         for c, _ in cells], rotation=40, ha='right', fontsize=6)
     a1.set_ylabel('macro AUROC')
     a2.errorbar([k for k, _ in fd], [d['macro_auroc'] for _, d in fd],
-                yerr=[d['seed_sd'] for _, d in fd], marker='o', ms=3, lw=1,
+                yerr=[d['target_se'] for _, d in fd], marker='o', ms=3, lw=1,
                 capsize=2, color=C[0])
     a2.set_xlabel('labelled shots per target'); a2.set_ylabel('macro AUROC')
     save(fig, 'contribution_budget.pdf')

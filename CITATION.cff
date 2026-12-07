@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use PROTAC-Bench, please cite the following."
+title: "PROTAC-Bench"
+version: "1.0.0"
+date-released: "2026-05-02"
+license: CC-BY-4.0
+url: "https://huggingface.co/datasets/ThorKl/protac-bench"
+authors:
+  - family-names: Klamt
+    given-names: Thor
+    affiliation: "L3S Research Center, Leibniz Universitaet Hannover"
+    orcid: "https://orcid.org/0009-0005-6168-3655"
+  - family-names: Nejdl
+    given-names: Wolfgang
+    affiliation: "L3S Research Center, Leibniz Universitaet Hannover"
+    orcid: "https://orcid.org/0000-0003-3374-2193"
+  - family-names: Tang
+    given-names: Ming
+    affiliation: "L3S Research Center, Leibniz Universitaet Hannover"
+    orcid: "https://orcid.org/0000-0002-5993-5906"
+preferred-citation:
+  type: article
+  title: "Decomposing the Generalization Gap in PROTAC Activity Prediction: Variance Attribution and the Inter-Laboratory Ceiling"
+  year: 2026
+  authors:
+    - family-names: Klamt
+      given-names: Thor
+    - family-names: Nejdl
+      given-names: Wolfgang
+    - family-names: Tang
+      given-names: Ming
+  notes: "Preprint; under revision"

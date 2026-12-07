@@ -12,23 +12,68 @@ import argparse, json, os, subprocess, sys
 import numpy as np
 
 R, L = 'results', []
+# the running seed list is enforced across every rendered artefact; the first
+# artefact's commit is the reference against which later ones are compared
+PROV = {'expect_seeds': None, 'base_commit': None, 'noted': set()}
 def w(s=''): L.append(s)
 def head(num, d): w(); w(f'*** {num}: {d} ***')  # explicit block number; experiment 3 is the baseline panel, its search half under --hpo
+
+REQUIRED_PYTHON = '3.12.16'  # the pinned interpreter; the suite checks it and fails by name
+def check_python():
+    """Fail by name when the running interpreter is not the pinned version."""
+    v = '.'.join(str(x) for x in sys.version_info[:3])
+    if v != REQUIRED_PYTHON:
+        raise SystemExit(f'interpreter is Python {v}, but the suite pins Python '
+                         f'{REQUIRED_PYTHON}; create the virtual environment with the '
+                         f'pinned interpreter as the README directs')
+
+GRAPH_ABSENCE_REASON = 'CUDA device required for the graph heads; none is available on this host'
+def _write_absent(path, reason):
+    """Record an explicit absence for a block whose input this host lacks."""
+    with open(path, 'w') as f:
+        json.dump({'absent': True, 'reason': reason}, f, indent=1)
+def cuda_available():
+    r = subprocess.run([sys.executable, '-c',
+                        'import sys, torch; sys.exit(0 if torch.cuda.is_available() else 3)'],
+                       env=_env())
+    return r.returncode == 0
 
 # artefacts not written by experiments/<stem>.py and not produced by a registered arm
 RECOVER = {'gin.json': 'python reproduce.py --resume',
            'bond_mpnn.json': 'python reproduce.py --resume',
+           'multiplicity.json': 'python experiments/contrasts.py',
+           'equivalence.json': 'python experiments/contrasts.py',
            'provenance.json': 'python experiments/build_embeddings.py',
            'protocols.json': 'python experiments/protocols.py rf',
            'protocols_xgb.json': 'python experiments/protocols.py xgb',
            'protocols_gin.json': 'python experiments/protocols.py gin',
            'protocols_bond_mpnn.json': 'python experiments/protocols.py bond_mpnn'}
 
+def _prov(p, d):
+    """Enforce the running seed list across every rendered artefact and surface a
+    commit that differs from the first artefact, so a resumed mixed state is
+    stopped by name or printed rather than left invisible."""
+    m = d.get('_meta') or d.get('meta') or {}
+    seeds = m.get('seeds') if m.get('seeds') is not None else d.get('seeds')
+    if (seeds is not None and PROV['expect_seeds'] is not None
+            and [int(x) for x in seeds] != PROV['expect_seeds']):
+        raise SystemExit(f'{p}: artefact seed list {list(seeds)} does not match the '
+                         f'running seed configuration {PROV["expect_seeds"]}; remove '
+                         f'the stale artefact and rerun, or pass --seeds to match it')
+    commit = m.get('git_commit')
+    if commit is not None:
+        if PROV['base_commit'] is None:
+            PROV['base_commit'] = commit
+        elif commit != PROV['base_commit'] and p not in PROV['noted']:
+            PROV['noted'].add(p)
+            w(f'provenance {os.path.basename(p)} git_commit {commit} differs from '
+              f'first-block commit {PROV["base_commit"]}')
+
 def g(p):
     """Read an artefact, naming the command that regenerates it when absent."""
     try:
         with open(p) as f:
-            return json.load(f)
+            d = json.load(f)
     except FileNotFoundError:
         base = os.path.basename(p)
         stem = base.rsplit('.', 1)[0]
@@ -37,12 +82,48 @@ def g(p):
         cmd = (RECOVER.get(base) or (f'python {script}' if os.path.exists(script)
                else f'python reproduce.py --only {stem}'))
         raise FileNotFoundError(f'{p} is absent; run {cmd}') from None
+    _prov(p, d)
+    return d
 
 def v(x, n=4): return round(float(x), n) if isinstance(x, (int, float)) else x
 def pv(x):
     if x is None: return 'undefined'  # an undefined test is never printed as a number
     x = float(x)
     return f'{x:.2e}' if x < 1e-4 else round(x, 4)
+
+# the bond-MPNN arm keeps the reverse bond and omits the residual: a display label, never a stored key
+BOND_MPNN_LABEL = 'bond-MPNN (simplified undirected bond-message network, not a directed Chemprop MPNN)'
+def disp(label):
+    return BOND_MPNN_LABEL if label == 'bond-MPNN' else label
+
+_PREV = {}
+def ap_baseline(key):
+    """Mean per-target positive prevalence for a cohort: the comparator for average
+    precision, computed at render time from the cohort so no arm is re-run."""
+    if key not in _PREV:
+        from src.cohort import load as _load, folds_e3, folds_from_file
+        if '_c' not in _PREV: _PREV['_c'] = _load()
+        c = _PREV['_c']
+        y, tg = c['y'], c['tg']
+        if key == 'primary': folds = [tg == t for t in c['cohort']]
+        elif key == 'retained': folds = [tg == t for t in c['eligible']]
+        elif key == 'lofo': folds = [te for _, te in folds_from_file(c, 'data/lofo_folds.json')]
+        elif key == 'cross_e3': folds = [te for _, te in folds_e3(c)]
+        else: raise KeyError(f'unknown cohort {key!r} for the average-precision baseline')
+        ps = [float(y[te].mean()) for te in folds if te.sum()]
+        _PREV[key] = round(float(np.mean(ps)), 4)
+    return _PREV[key]
+
+def prefiltered(d):
+    """Print the single-class folds the engine dropped before its loop when the field
+    is present, else record it as an absence with its reason (older artefacts)."""
+    if 'folds_prefiltered' in d:
+        fp = d['folds_prefiltered']
+        w(f'folds_prefiltered n {d.get("n_folds_prefiltered", len(fp))} identities '
+          + (','.join(fp) if fp else 'none'))
+    else:
+        w('folds_prefiltered absent: not recorded by this artefact, which pre-dates '
+          'the field; rerun the arm to record it')
 
 BASE, PARAMS = {}, ('cohort', 'min_n', 'min_rate', 'max_rate',
                    'constituent_excluded', 'smiles_dedup', 'model', 'model_params', 'morgan_bits',
@@ -65,9 +146,11 @@ def meta(d, base=False):
 
 def agg(d):
     if d.get('spec'): w('spec ' + ','.join(f'{k}={x}' for k, x in d['spec'].items()))
-    for k in ('macro_auroc', 'seed_sd', 'mean_ap', 'ap_seed_sd',
-              'per_target_sd', 'target_se'):
-        if k in d and d[k] is not None: w(f'{k} {v(d[k])}')
+    # target_se is the uncertainty on the estimate; seed_sd is across-seed spread
+    for k, lbl in (('macro_auroc', 'macro_auroc'), ('target_se', 'target_se'),
+                   ('mean_ap', 'mean_ap'), ('per_target_sd', 'per_target_sd'),
+                   ('seed_sd', 'across_seed_sd'), ('ap_seed_sd', 'ap_across_seed_sd')):
+        if k in d and d[k] is not None: w(f'{lbl} {v(d[k])}')
     if d.get('per_seed_macro'):
         w('per_seed_macro ' + ','.join(f'{k}={v(x)}' for k, x in d['per_seed_macro'].items()))
 
@@ -122,6 +205,15 @@ def _corpus():
     else:
         w(f'multi_publication n_targets {mp["n_targets"]} n_folds {mp["n_folds"]} '
           f'n_targets_multi_paper {mp["n_targets_multi_paper"]} source {mp["source"]}')
+    sk = c.get('skeleton_sharing')
+    if sk:
+        w(f'skeleton_sharing truncation {sk["truncation"]} cohort {sk["cohort"]} '
+          f'n_shared_across_cohort_targets {sk["n_skeletons_shared_across_cohort_targets"]} '
+          f'total_train_test_overlap {sk["total_train_test_overlap"]} '
+          f'n_folds_with_overlap {sk["n_folds_with_overlap"]}')
+    else:
+        w('skeleton_sharing absent: not recorded by this corpus artefact, which pre-dates '
+          'the field; rerun corpus.py to record it')
     w(f'n_targets_evaluable_loto {c["n_targets_evaluable_loto"]}')
 
 def block_resource():
@@ -129,7 +221,9 @@ def block_resource():
          'and the eligibility thresholds, the E3 and target-family composition, the '
          'multi-publication replicate structure, the count of targets evaluable under '
          'held-out-target conditions, and the nearest-neighbour similarity distribution')
-    meta(g(f'{R}/cell_1000.json'), base=True)  # the cohort definition, declared once
+    ref = g(f'{R}/cell_1000.json')
+    meta(ref, base=True)  # the cohort definition, declared once
+    prefiltered(ref)  # single-class folds the engine dropped before its loop
     _corpus(); _similarity()
 
 
@@ -138,6 +232,8 @@ def block_resource():
 def _protocols():
     for i, nm in enumerate(PROTOCOL_ARTEFACTS):
         d = g(f'{R}/{nm}')
+        if d.get('absent'):
+            w(f'{nm[:-5]} absent: {d["reason"]}'); continue
         m = d.get('_meta') or {}
         if not i:
             meta(d)
@@ -156,7 +252,7 @@ def _protocols():
               + ','.join(f'{z}={v(per[z]["pooled"])}' for z in per))
 
 def _cohorts_loto():
-    # the two co-primary cohorts: retained-65 then deduplicated-61 leave-one-target-out
+    # the primary cohort and the exclusions-off sensitivity cohort: retained-65 then deduplicated-61 leave-one-target-out
     for cn, stem in (('retained', 'retained_65'), ('primary', 'cell_1000')):
         a = g(f'{R}/{stem}.json'); am = a['_meta']
         w(f'cohort {cn} label {am.get("cohort")} n_folds {am.get("n_folds")} '
@@ -166,7 +262,7 @@ def _cohorts_loto():
 def _overlap():
     o = g(f'{R}/overlap.json')
     for k in ('novel', 'seen'):
-        w(f'overlap {k} macro {v(o[k]["macro"])} seed_sd {v(o[k]["seed_sd"])} '
+        w(f'overlap {k} macro {v(o[k]["macro"])} across_seed_sd {v(o[k]["seed_sd"])} '
           f'n_folds {o[k]["n_folds"]}')
 
 def _similarity_sweep():
@@ -187,8 +283,33 @@ def block_protocol_ladder():
 
 # core experiment 3 (first half): the baseline panel
 
+def _equivalence():
+    # absence claim as an interval-based equivalence verdict against a declared sesoi
+    d = g(f'{R}/equivalence.json')
+    w(f'equivalence sesoi {d["sesoi"]} reason {d["sesoi_reason"]}')
+    w(f'equivalence rule {d["rule"]}')
+    w(f'equivalence cite {d["citation"]}')
+    res = d.get('resolution')
+    if res is None:
+        w('equivalence resolution absent: this artefact predates the panel resolution '
+          'summary; rerun experiments/contrasts.py to record it')
+    elif res.get('absent'):
+        w(f'equivalence resolution absent: {res["absent"]}')
+    else:
+        w(f'equivalence resolution n_comparisons {res["n_comparisons"]} '
+          f'median_half_width {v(res["median_half_width"])} '
+          f'median_n_targets {res["median_n_targets"]} '
+          f'median_targets_needed {res["median_targets_needed"]} formula {res["formula"]}')
+    for r in d['comparisons']:
+        if r.get('absent'):
+            w(f'equivalence {r["comparison"]} absent: {r["absent"]}'); continue
+        w(f'equivalence {r["comparison"]} delta {v(r["delta"])} '
+          f'ci90 {r["ci90"][0]},{r["ci90"][1]} n_targets {r["n_targets"]} '
+          f'verdict {r["verdict"]}')
+
 def block_architecture_panel():
-    head('3', 'the baseline panel: one arm per model class, both co-primary cohorts')
+    head('3', 'the baseline panel: one arm per model class, the primary cohort and '
+         'the disclosed exclusions-off sensitivity cohort')
     for nm in PANEL:
         for cn in ('primary', 'retained'):
             if cn == 'retained' and nm in GRAPH_HEADS:
@@ -197,17 +318,22 @@ def block_architecture_panel():
             stem = nm if cn == 'primary' else \
                 ('retained_65' if nm == 'cell_1000' else f'{nm}__retained')
             d = g(f'{R}/{stem}.json'); m = d.get('_meta') or {}
+            if d.get('absent'):
+                w(f'{nm} cohort {cn} absent: {d["reason"]}'); continue
             label = m.get('model') or (d.get('spec') or {}).get('architecture') or nm
-            parts = [f'{nm} cohort {m.get("cohort_name", cn)}', f'model {label}',
+            parts = [f'{nm} cohort {m.get("cohort_name", cn)}', f'model {disp(label)}',
                      f'macro {v(d["macro_auroc"])}']
-            for k, lbl in (('seed_sd', 'seed_sd'), ('mean_ap', 'ap'),
-                           ('target_se', 'target_se')):
+            for k, lbl in (('target_se', 'target_se'), ('mean_ap', 'ap'),
+                           ('seed_sd', 'across_seed_sd')):
                 if d.get(k) is not None: parts.append(f'{lbl} {v(d[k])}')
+            if d.get('mean_ap') is not None:
+                parts.append(f'ap_baseline_prevalence {ap_baseline(cn)}')
             parts.append(f'folds {d.get("n_targets_paired")}')
             w(' '.join(parts))
             if m.get('model_params'):
                 w('  ' + nm + ' ' + cn + ' model_params '
                   + ','.join(f'{a}={b}' for a, b in m['model_params'].items()))
+    _equivalence()
     w('search_half --hpo')  # the hyperparameter search is the second half of experiment three
 
 
@@ -217,9 +343,10 @@ def _factorial():
     import glob
     fs = sorted(glob.glob(f'{R}/cell_[01][01][01][01].json'))
     for p in fs:
-        d = json.load(open(p)); cid = d['arm'].split('_')[-1]
-        w(f'cell_{cid} macro {v(d["macro_auroc"])} sd {v(d["seed_sd"])} '
-          f'ap {v(d["mean_ap"])} se {v(d["target_se"])}')
+        d = g(p); cid = d['arm'].split('_')[-1]
+        w(f'cell_{cid} macro {v(d["macro_auroc"])} target_se {v(d["target_se"])} '
+          f'ap {v(d["mean_ap"])} ap_baseline_prevalence {ap_baseline("primary")} '
+          f'across_seed_sd {v(d["seed_sd"])}')
     fct = g(f'{R}/contrasts.json')['factorial']
     for fac in 'MWAK':
         if fac in fct:
@@ -231,7 +358,8 @@ def _ladder_steps():
     ref = None
     for name, desc in LADDER:
         d = g(f'{R}/{name}.json')
-        w(f'ladder {name} {desc} macro {v(d["macro_auroc"])} seed_sd {v(d["seed_sd"])}')
+        w(f'ladder {name} {desc} macro {v(d["macro_auroc"])} '
+          f'target_se {v(d["target_se"])} across_seed_sd {v(d["seed_sd"])}')
         if ref is None:
             ref = name
         else:
@@ -246,8 +374,9 @@ def _fewshot():
     for k, f in pts:
         d = g(f'{R}/{f}.json')
         w(f'k {k} n_targets {d["n_targets_paired"]} macro {v(d["macro_auroc"])} '
-          f'seed_sd {v(d["seed_sd"])} mean_ap {v(d["mean_ap"])} '
-          f'per_target_sd {v(d["per_target_sd"])} target_se {v(d["target_se"])} '
+          f'target_se {v(d["target_se"])} mean_ap {v(d["mean_ap"])} '
+          f'ap_baseline_prevalence {ap_baseline("primary")} '
+          f'per_target_sd {v(d["per_target_sd"])} across_seed_sd {v(d["seed_sd"])} '
           f'reps {d["spec"].get("reps")}')
     fs = g(f'{R}/contrasts.json')['fewshot']
     for k in (1, 3, 5, 10):
@@ -258,18 +387,33 @@ def _fewshot():
     for k in (1, 3, 5, 10):
         d, c = g(f'{R}/fewshot_k{k}_random.json'), fs['random'][str(k)]
         w(f'k {k} shots random macro {v(d["macro_auroc"])} '
-          f'seed_sd {v(d["seed_sd"])} mean_ap {v(d["mean_ap"])} '
-          f'target_se {v(d["target_se"])} '
+          f'target_se {v(d["target_se"])} mean_ap {v(d["mean_ap"])} '
+          f'ap_baseline_prevalence {ap_baseline("primary")} '
+          f'across_seed_sd {v(d["seed_sd"])} '
           f'delta_vs_band {v(c["delta_vs_band"])} '
           f'wilcoxon_p_vs_band {pv(c["wilcoxon_p_vs_band"])} n_paired {c["n_paired"]} '
           f'delta_vs_k0 {v(c["delta_vs_k0"])} '
           f'wilcoxon_p_vs_k0 {pv(c["wilcoxon_p_vs_k0"])}')
 
+def _multiplicity():
+    # the declared family of paired contrasts, unadjusted and FDR-adjusted
+    d = g(f'{R}/multiplicity.json')
+    w(f'multiplicity family_declared {d["family_declared"]} '
+      f'family_corrected {d["family_size_corrected"]} procedure {d["procedure"]} '
+      f'level {d["level"]}')
+    w(f'multiplicity cite {d["citation"]}')
+    for r in d['family']:
+        if r['raw_p'] is None:
+            w(f'multiplicity {r["comparison"]} {r["undefined"]}'); continue
+        w(f'multiplicity {r["comparison"]} p {pv(r["raw_p"])} q {pv(r["q_value"])} '
+          f'sig_unadjusted {r["significant_unadjusted"]} '
+          f'sig_adjusted {r["significant_adjusted"]}')
+
 def block_contribution_budget():
     head('4', 'contribution and labelled budget: factorial attribution over Morgan, '
          'warhead transfer, ADMET and shots, the budget curve over k, and the '
          'stratified-versus-random selection comparison')
-    _factorial(); _ladder_steps(); _fewshot()
+    _factorial(); _ladder_steps(); _fewshot(); _multiplicity()
 
 
 # core experiment 5: calibration and applicability domain
@@ -281,18 +425,21 @@ def _calibration():
     ps = d['per_seed']; s0 = list(ps)[0]
     w(f'n_pooled {ps[s0]["n"]}'); w(f'n_targets {ps[s0]["n_targets"]}')
     for k, a in d['aggregate'].items():
-        w(f'{k} {v(a["mean"])} sample_sd {v(a["sample_sd"])}')
+        w(f'{k} {v(a["mean"])} across_seed_sd {v(a["sample_sd"])}')
     for k in ('brier_raw', 'ece10_raw', 'ece10_temperature', 'ece10_platt'):
         w(f'{k}_per_seed ' + ','.join(f'{q}={v(ps[q][k])}' for q in ps))
-    # reliability curve: per-bin mean prediction and observed rate, averaged over seeds
+    # reliability curve: per-bin count (summed over seeds), mean prediction and observed rate
     for i in range(len(ps[s0]['reliability_raw'])):
+        n_bin = sum(ps[s]['reliability_raw'][i]['n'] for s in ps)
         mp = [ps[s]['reliability_raw'][i]['mean_p'] for s in ps
               if ps[s]['reliability_raw'][i]['n']]
         ob = [ps[s]['reliability_raw'][i]['obs'] for s in ps
               if ps[s]['reliability_raw'][i]['n']]
         if mp:
-            w(f'reliability_raw bin {i} mean_p {v(float(np.mean(mp)))} '
+            w(f'reliability_raw bin {i} n {n_bin} mean_p {v(float(np.mean(mp)))} '
               f'obs {v(float(np.mean(ob)))}')
+        else:
+            w(f'reliability_raw bin {i} n {n_bin} mean_p absent obs absent (empty bin, no points)')
     ca = d['coverage_aggregate']
     for c in sorted(ca, key=float, reverse=True):
         r = ca[c]
@@ -331,37 +478,62 @@ def _sweep():
     # explicit arm enumeration, not a glob, so no artefact enters the block by pattern
     for h, nm in (('rf', 'cell_1000'), ('xgb', 'xgb_morgan')):
         r = g(f'{R}/{nm}.json')
-        w(f'reference {h} macro {v(r["macro_auroc"])} seed_sd {v(r["seed_sd"])} '
-          f'mean_ap {v(r["mean_ap"])} target_se {v(r["target_se"])}')
+        w(f'reference {h} macro {v(r["macro_auroc"])} target_se {v(r["target_se"])} '
+          f'mean_ap {v(r["mean_ap"])} ap_baseline_prevalence {ap_baseline("primary")} '
+          f'across_seed_sd {v(r["seed_sd"])}')
     for name in OAT:
         d = g(f'{R}/{name}.json')
-        w(f'{name} macro {v(d["macro_auroc"])} seed_sd {v(d["seed_sd"])} '
-          f'mean_ap {v(d["mean_ap"])} target_se {v(d["target_se"])}')
+        w(f'{name} macro {v(d["macro_auroc"])} target_se {v(d["target_se"])} '
+          f'mean_ap {v(d["mean_ap"])} ap_baseline_prevalence {ap_baseline("primary")} '
+          f'across_seed_sd {v(d["seed_sd"])}')
         w(f'{name}_spec ' + flat(d['spec']))
 
 def _splits():
     for nm in ('lofo', 'cross_e3'):
         d = g(f'{R}/{nm}.json'); m = d.get('_meta') or {}
-        w(f'{nm} cohort {m.get("cohort")} n_folds {m.get("n_folds")} '
-          f'macro {v(d["macro_auroc"])} seed_sd {v(d["seed_sd"])} '
-          f'mean_ap {v(d["mean_ap"])} target_se {v(d["target_se"])} '
-          f'per_fold_sd {v(d["per_target_sd"])}')
+        n_folds = m.get("n_folds")
+        if nm == 'cross_e3':
+            # only three E3-ligase folds: a target-clustered interval is not resolvable, so descriptive only
+            w(f'{nm} cohort {m.get("cohort")} n_folds {n_folds} '
+              f'macro {v(d["macro_auroc"])} per_fold_sd {v(d["per_target_sd"])} '
+              f'target_se {v(d["target_se"])} descriptive '
+              f'mean_ap {v(d["mean_ap"])} ap_baseline_prevalence {ap_baseline(nm)} '
+              f'across_seed_sd {v(d["seed_sd"])}')
+            w(f'cross_e3 interval absent: a target-clustered interval is not computed over '
+              f'{n_folds} folds; macro, target_se and per_fold_sd are descriptive only')
+        else:
+            w(f'{nm} cohort {m.get("cohort")} n_folds {n_folds} '
+              f'macro {v(d["macro_auroc"])} target_se {v(d["target_se"])} '
+              f'mean_ap {v(d["mean_ap"])} ap_baseline_prevalence {ap_baseline(nm)} '
+              f'across_seed_sd {v(d["seed_sd"])} '
+              f'per_fold_sd {v(d["per_target_sd"])}')
         w(f'{nm}_per_seed_macro '
           + ','.join(f'{a}={v(b)}' for a, b in d['per_seed_macro'].items()))
 
 def _temporal():
     d = g(f'{R}/temporal.json'); meta(d)
-    w(f'macro_auroc {v(d["macro_auroc"])}'); w(f'seed_sd {v(d["seed_sd"])}')
-    w(f'per_target_sd {v(d["per_target_sd"])}'); w(f'target_se {v(d["target_se"])}')
+    w(f'macro_auroc {v(d["macro_auroc"])}'); w(f'target_se {v(d["target_se"])}')
+    w(f'per_target_sd {v(d["per_target_sd"])}'); w(f'across_seed_sd {v(d["seed_sd"])}')
     w(f'n_test_targets_total {d["n_test_targets_total"]}')
     w(f'n_test_targets_evaluable {d["n_test_targets_evaluable"]}')
     w(f'n_train_rows {d["n_train_rows"]}'); w(f'n_test_rows {d["n_test_rows"]}')
+    # normal-approximation interval from the target-clustered se over the evaluable targets
+    macro, se, nev = float(d["macro_auroc"]), float(d["target_se"]), d["n_test_targets_evaluable"]
+    hw = 1.96 * se
+    w(f'ci95 {v(macro - hw)},{v(macro + hw)} half_width {v(hw)} '
+      f'(normal approx over {nev} evaluable test targets)')
+    w(f'difference_claim none supported: at target_se {v(se)} over {nev} evaluable '
+      f'targets the interval half-width {v(hw)} is too wide to place the arm against any reference')
     w('per_seed_macro ' + ','.join(f'{k}={v(x)}' for k, x in d['per_seed_macro'].items()))
 
 def _nonkinase():
     d = g(f'{R}/nonkinase.json'); meta(d)
+    # the non-kinase subsets are taken from the exclusions-off eligible cohort, not the primary cohort
+    cohort = (d.get('_meta') or {}).get('cohort') or 'eligible_exclusions_off'
+    w(f'nonkinase cohort {cohort}: exclusions-off eligible (constituent-included, '
+      f'not SMILES-deduplicated), not the primary cohort')
     for k, c in d['conditions'].items():
-        w(f'{k} n_targets {c["n_targets"]} morgan_auroc {v(c["morgan_auroc"])} '
+        w(f'{k} cohort {cohort} n_targets {c["n_targets"]} morgan_auroc {v(c["morgan_auroc"])} '
           f'full_auroc {v(c["full_auroc"])} '
           f'delta_full_vs_morgan {v(c["delta_full_vs_morgan"])} '
           f'wilcoxon_p {pv(c["wilcoxon_p"])} delta_vs_C0 {v(c["delta_vs_C0"])}')
@@ -379,9 +551,11 @@ def _similarity():
 
 def _plm_scaling():
     d = g(f'{R}/plm_scaling.json'); meta(d)
+    # target_se is absent here: the scaling artefact stores no per-target AUROCs
+    w('target_se absent: per-target AUROCs are not stored in this artefact')
     for k, c in d.items():
         if k.startswith('_'): continue
-        line = f'{k} macro_auroc {v(c["macro_auroc"])} seed_sd {v(c["seed_sd"])} ' \
+        line = f'{k} macro_auroc {v(c["macro_auroc"])} across_seed_sd {v(c["seed_sd"])} ' \
                f'n_targets {c["n_targets"]}'
         if 'emb_dim' in c: line += f' emb_dim {c["emb_dim"]}'
         w(line)
@@ -390,8 +564,8 @@ def _cohort_cells():
     d = g(f'{R}/cohort_cells.json'); meta(d)
     for k, c in d.items():
         if k.startswith('_'): continue
-        w(f'{k} macro {v(c["macro"])} seed_sd {v(c["seed_sd"])} '
-          f'target_se {v(c["target_se"])} per_target_sd {v(c["per_target_sd"])} '
+        w(f'{k} macro {v(c["macro"])} target_se {v(c["target_se"])} '
+          f'across_seed_sd {v(c["seed_sd"])} per_target_sd {v(c["per_target_sd"])} '
           f'n_targets {c["n_targets"]} median_train_rows {c["median_train_rows"]} '
           f'dedup {c["dedup"]} constituent_excluded {c["constituent_excluded"]}')
 
@@ -404,11 +578,13 @@ def _cross_publication():
     w(f'crosspub_minus_loto {v(c["point"])} ci95 {c["ci95"][0]},{c["ci95"][1]}')
 
 def block_supplementary():
-    head('S', 'supplementary group, primary cohort only: one-at-a-time configuration '
+    head('S', 'supplementary group: one-at-a-time configuration '
          'sweep, leave-one-family-out, cross-E3, temporal-prospective, non-kinase '
          'subsets, protein-language-model scaling, '
-         'deduplication sensitivity, within-target cross-publication cascade')
-    w('cohort_scope primary')  # every supplementary arm evaluates the primary cohort only
+         'deduplication sensitivity, within-target cross-publication cascade; the '
+         'primary cohort except the non-kinase subsets, which use the exclusions-off '
+         'eligible cohort')
+    w('cohort_scope primary; the non-kinase subsets use the exclusions-off eligible cohort')
     _sweep(); _splits(); _temporal(); _nonkinase()
     _plm_scaling(); _cohort_cells(); _cross_publication()
 
@@ -463,8 +639,9 @@ def _hpo_validate():
     for c in d['configs']:
         w(f'rank {c["rank"]} hpo_seed {c["hpo_seed"]} trial {c["trial_number"]} '
           f'head {c["head_type"]} search_objective {v(c["search_objective"])} '
-          f'macro_auroc {v(c["macro_auroc"])} seed_sd {v(c["seed_sd"])} '
-          f'mean_ap {v(c["mean_ap"])} target_se {v(c["target_se"])} '
+          f'macro_auroc {v(c["macro_auroc"])} target_se {v(c["target_se"])} '
+          f'mean_ap {v(c["mean_ap"])} ap_baseline_prevalence {ap_baseline("primary")} '
+          f'across_seed_sd {v(c["seed_sd"])} '
           f'n_targets {c["n_targets_paired"]}')
         w(f'rank {c["rank"]} params ' + ','.join(f'{k}={x}' for k, x in c['params'].items()))
         w(f'rank {c["rank"]} per_seed_macro '
@@ -474,11 +651,41 @@ def block_hpo():
     head('3', 'hyperparameter search and selection bias: the trial population, the '
          'variance attribution, and the multi-seed validation of the top configurations')
     _hpo_trials(); _hpo_fanova(); _hpo_validate()
+    # the search absence claim is absence of evidence, not an equivalence verdict
+    w('search_absence_claim no improvement detected (absence of evidence, Altman & '
+      'Bland BMJ 1995 doi:10.1136/bmj.311.7003.485); a target-clustered equivalence '
+      'verdict is absent: the search objective is single-seed, selection-biased and '
+      'scored on 61 targets, so an interval-based equivalence test is not computed')
 
+
+def block_provenance():
+    # run hardware and aggregate wall time, or an explicit absence with its reason
+    import glob
+    el, dev = [], None
+    for p in sorted(glob.glob(f'{R}/*.json')):
+        try:
+            m = (json.load(open(p)).get('_meta') or {})
+        except (ValueError, OSError):
+            continue
+        if isinstance(m, dict):
+            if isinstance(m.get('elapsed_min'), (int, float)): el.append(m['elapsed_min'])
+            if m.get('device'): dev = m['device']
+    w(); w('provenance')
+    if el:
+        w(f'aggregate_wall_time_min {round(sum(el), 1)} n_artefacts_timed {len(el)}')
+    else:
+        w('aggregate_wall_time_min absent: no artefact on disk records elapsed_min')
+    if dev:
+        w(f'run_hardware graph_device {dev}; host/GPU identity otherwise absent: the core '
+          f'artefacts record library versions and per-arm wall time but no host identifier')
+    else:
+        w('run_hardware absent: the core artefacts record library versions and per-arm '
+          'wall time but no host/GPU identifier')
 
 # five contiguous core blocks; experiment three's search half renders under --hpo
 DEFAULT_BLOCKS = [block_resource, block_protocol_ladder, block_architecture_panel,
-                  block_contribution_budget, block_calibration_ad, block_supplementary]
+                  block_contribution_budget, block_calibration_ad, block_supplementary,
+                  block_provenance]
 HPO_BLOCKS = [block_hpo]
 
 def build(blocks, stem):
@@ -508,6 +715,22 @@ def _first_diff(a, b, prefix=''):
                 return sub
         return None
     return None if a == b else prefix.rstrip('.')
+
+def verify_deposited():
+    """Verify every deposited file against the sha256 recorded in
+    data/croissant.json at the point the suite first reads data, failing by name
+    on a mismatch so a corrupted or swapped deposit is never used silently."""
+    import hashlib
+    recorded = {o['contentUrl']: o.get('sha256')
+                for o in (json.load(open('data/croissant.json')).get('distribution') or [])}
+    for path, want in recorded.items():
+        if not (want and os.path.exists(path)):
+            continue  # an absent file is handled by its builder/loader, not here
+        got = hashlib.sha256(open(path, 'rb').read()).hexdigest()
+        if got != want:
+            raise SystemExit(f'{path}: sha256 {got} does not match the value '
+                             f'recorded in data/croissant.json ({want}); the '
+                             f'deposited file has changed')
 
 def ensure_folds():
     """The LOTO and LOFO fold files are rebuilt from the corpus and checked here:
@@ -595,7 +818,7 @@ def run_graph_heads(resume):
 CELLS = ('1111', '1000', '1010', '1100', '1001', '1110', '1101', '1011',
          '0010', '0100', '0110', '0011', '0101', '0111')
 
-# the two co-primary cohorts: (name, fold source, exclusion overrides, split label)
+# the primary cohort and the exclusions-off sensitivity cohort: (name, fold source, exclusion overrides, split label)
 COHORTS = (('primary', None, {}, None),
            ('retained', 'retained', dict(constituent=False, dedup=False),
             'loto_eligible_retained'))
@@ -717,22 +940,26 @@ if __name__ == '__main__':
                     help='compare each arm against a previous copy of the suite')
     ap.add_argument('--hpo', action='store_true',
                     help='run and render only the hyperparameter-optimisation passes')
-    ap.add_argument('--hpo-dir', default='data/hpo',
-                    help='directory of deposited studies the --hpo passes read '
-                         '(recorded in the rendered document)')
+    ap.add_argument('--hpo-dir', default='data/hpo_rerun',
+                    help='directory of studies the --hpo passes read; the deposited '
+                         'studies are not shipped, so point this at a search you ran '
+                         'with --hpo-search (recorded in the rendered document)')
     ap.add_argument('--hpo-search', action='store_true',
                     help='run a fresh hyperparameter search, writing studies under '
                          'the --storage-dir (data/hpo_rerun by default, never data/hpo)')
     from experiments.hpo_search import add_search_args, run_search
     add_search_args(ap)
     a = ap.parse_args()
+    check_python()  # the suite pins the interpreter and fails by name on a mismatch
     if a.hpo_search:
         run_search(a)
         sys.exit(0)
     blocks, stem = (HPO_BLOCKS, 'reproduce_hpo') if a.hpo else (DEFAULT_BLOCKS, 'reproduce')
+    from src.seeds import CANONICAL, parse
+    seeds = parse(a.seeds) if a.seeds else list(CANONICAL)
+    # the hpo document renders study-seeded artefacts, so the run-seed check applies only to the default document
+    PROV['expect_seeds'] = None if a.hpo else seeds
     if not a.print_only:
-        from src.seeds import CANONICAL, parse
-        seeds = parse(a.seeds) if a.seeds else list(CANONICAL)
         os.makedirs(R, exist_ok=True)  # artefact dir must exist before any arm writes
         if a.hpo:
             os.environ['PB_HPO_DIR'] = a.hpo_dir  # the study directory the passes read
@@ -743,10 +970,18 @@ if __name__ == '__main__':
             run_pass(f'{R}/hpo_validate.json', ['experiments/hpo_validate.py'],
                      'hpo_validate', a.resume)
         else:
+            verify_deposited()
             ensure_folds()
             ensure_embeddings()
             run_core(seeds, a.resume, only=a.only)
-            run_graph_heads(a.resume)
+            cuda_ok = cuda_available()  # a CPU-only host records the graph blocks as absent and continues
+            if cuda_ok:
+                run_graph_heads(a.resume)
+            else:
+                for o in (f'{R}/gin.json', f'{R}/bond_mpnn.json'):
+                    if not (a.resume and os.path.exists(o)):
+                        _write_absent(o, GRAPH_ABSENCE_REASON)
+                print('graph heads recorded absent: no CUDA device', file=sys.stderr)
             run_pass(f'{R}/cohort_cells.json', ['experiments/cohort_cells.py'],
                      'cohort_cells', a.resume)
             run_pass(f'{R}/calibration.json', ['experiments/calibration.py'],
@@ -754,17 +989,23 @@ if __name__ == '__main__':
             for h, out in (('rf', f'{R}/protocols.json'), ('xgb', f'{R}/protocols_xgb.json'),
                            ('gin', f'{R}/protocols_gin.json'),
                            ('bond_mpnn', f'{R}/protocols_bond_mpnn.json')):
+                if h in ('gin', 'bond_mpnn') and not cuda_ok:
+                    if not (a.resume and os.path.exists(out)):
+                        _write_absent(out, GRAPH_ABSENCE_REASON)
+                    continue
                 run_pass(out, ['experiments/protocols.py', h], f'protocols:{h}', a.resume)
             run_pass(f'{R}/corpus.json', ['experiments/corpus.py'], 'corpus', a.resume)
             run_pass([f'{R}/similarity.json', f'{R}/similarity_sweep.json'],
                      ['experiments/similarity.py'], 'similarity', a.resume)
             run_pass(f'{R}/overlap.json', ['experiments/overlap.py'], 'overlap', a.resume)
-            run_pass(f'{R}/contrasts.json', ['experiments/contrasts.py'],
-                     'contrasts', a.resume)
             run_pass(f'{R}/temporal.json', ['experiments/temporal.py'],
                      'temporal', a.resume)
             run_pass(f'{R}/nonkinase.json', ['experiments/nonkinase.py'],
                      'nonkinase', a.resume)
+            # contrasts also writes multiplicity.json and equivalence.json; it reads nonkinase.json and the panel arms
+            run_pass([f'{R}/contrasts.json', f'{R}/multiplicity.json',
+                      f'{R}/equivalence.json'], ['experiments/contrasts.py'],
+                     'contrasts', a.resume)
             run_pass(f'{R}/cross_publication.json', ['experiments/cross_publication.py'],
                      'cross_publication', a.resume)
             run_pass(f'{R}/plm_scaling.json', ['experiments/plm_scaling.py'],

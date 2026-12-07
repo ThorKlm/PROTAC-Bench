@@ -5,8 +5,7 @@ The search space has four prediction heads (random forest, XGBoost, an MLP and a
 attention head), six molecular encoders, and the protein encoders: the five ESM-2
 scales and the freshly built Ankh-large, ProstT5 and ProtT5-XL T5 matrices (their
 SentencePiece tokenisers need the pinned sentencepiece package); plus fragment and
-auxiliary toggles and the architectural axes fusion, encoder_mode, ligand_encoder,
-objective
+auxiliary toggles and the architectural axes fusion, encoder_mode, objective
 and structure_block. Each trial is scored by the mean LOTO AUROC over the primary
 cohort (single-accession, constituent-excluded, SMILES-deduplicated), dropping a
 fold by the engine's own rule (src.cohort.usable_mask: train and test must each
@@ -315,9 +314,21 @@ def _structure_matrix(block, n_rows):
 
 
 # feature building
-def build_features(trial, df):
+def _fold_normalize(X_tr, X_te):
+    """Standardise on the training rows of a fold and transform the held-out rows."""
+    sc = StandardScaler().fit(X_tr)
+    X_tr = sc.transform(X_tr).astype(np.float32)
+    X_te = sc.transform(X_te).astype(np.float32)
+    if not (np.isfinite(X_tr).all() and np.isfinite(X_te).all()):
+        raise ValueError('non-finite cells after standardisation')
+    return X_tr, X_te
+
+
+def build_features(trial, df, defer_normalize=False):
     """Construct the per-row feature matrix for a trial's configuration. Returns
-    the matrix and a dims dict describing the mol/prot/aux block widths."""
+    the matrix and a dims dict describing the mol/prot/aux block widths. With
+    defer_normalize the scaler is not fitted here, so the search fold loop can fit
+    it on training rows only; dims['normalize'] carries the trial's choice."""
     smiles = df['smiles'].values
     targets = df['target_uniprot'].astype(str).values
     n = len(df)
@@ -377,12 +388,13 @@ def build_features(trial, df):
         parts.append(X_struct)
     X = np.hstack(parts).astype(np.float32)
 
-    if trial.suggest_categorical('normalize', [True, False]):
+    normalize = trial.suggest_categorical('normalize', [True, False])
+    if normalize and not defer_normalize:
         X = StandardScaler().fit_transform(X).astype(np.float32)
         if not np.isfinite(X).all():
             raise ValueError('non-finite cells after standardisation')
 
-    dims = dict(mol=int(X_mol.shape[1]),
+    dims = dict(mol=int(X_mol.shape[1]), normalize=bool(normalize),
                 prot=int(X_prot.shape[1]) if X_prot is not None else 0,
                 aux=int(X_aux.shape[1]) if X_aux is not None else 0,
                 struct=int(X_struct.shape[1]) if X_struct is not None else 0,
@@ -657,7 +669,7 @@ def _determinism():
              reason=f'random_state is fixed, but parallel float summation across the '
                     f'PB_NJOBS={NJOBS} workers reorders reductions: bit-identical only at '
                     f'one worker, differing at the order of 1e-16 above it'),
-        dict(configuration='cuda_heads: mlp, attention, fusion, graph', bit_reproducible=False,
+        dict(configuration='cuda_heads: mlp, attention, fusion', bit_reproducible=False,
              reason='the per-trial torch seed is set, but CUDA kernels are not guaranteed '
                     'deterministic and torch.use_deterministic_algorithms is left off because '
                     'enabling it would change results or raise for the ops used'),
@@ -710,9 +722,6 @@ def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random, study
                  conditional_on='--enable-encoder-finetune', requires_input=enc_input, reason=enc_reason),
             _lvl('full_finetune', enable_encoder_finetune,
                  conditional_on='--enable-encoder-finetune', requires_input=enc_input, reason=enc_reason)]),
-        dict(name='ligand_encoder', conditional=False, levels=[
-            _lvl('none'), _lvl('gin', requires_input='SMILES + torch_geometric'),
-            _lvl('mpnn', requires_input='SMILES + torch_geometric')]),
         dict(name='objective', conditional=False, levels=[
             _lvl('binary'),
             _lvl('regression_pdc50', has_dc50, requires_input='dc50_nm values',
@@ -743,7 +752,15 @@ def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random, study
     return dict(trial_budget=dict(n_studies=len(study_seeds),
                                   study_seeds=list(study_seeds),
                                   n_trials=int(n_trials), n_random=int(n_random)),
-                dimensions=dims, determinism=_determinism())
+                dimensions=dims, determinism=_determinism(),
+                out_of_scope=[dict(
+                    axis='ligand_encoder', architectures=['gin', 'mpnn'],
+                    reason='a trainable graph ligand encoder is terminal: sampling '
+                           'it suppressed every other axis at ~55 min a trial; gin '
+                           'and mpnn (panel bond_mpnn) are evaluated in the '
+                           'architecture panel (experiments/graph_heads.py) over the '
+                           'ten canonical seeds on the primary cohort, not searched '
+                           'here')])
 
 
 def objective_comparability():
@@ -761,31 +778,6 @@ def active_levels(space, name):
     """Active level names for a dimension, as the sampler must restrict to them."""
     dim = next(d for d in space['dimensions'] if d['name'] == name)
     return [l['level'] for l in dim['levels'] if l['active']]
-
-
-def _graph_objective(trial, arch, trial_seed, device, c, df, y, targets, cohort):
-    """LOTO objective for a trainable graph ligand encoder, reusing graph_heads."""
-    from experiments.graph_heads import GraphHead  # reused, not reimplemented
-    gh = GraphHead({'gin': 'gin', 'mpnn': 'bond_mpnn'}[arch],
-                   df['smiles'].values, y, device=device)
-    per_target, dropped = {}, []
-    for uid in cohort:
-        te = targets == uid
-        if not usable_mask(te, c):  # engine fold-drop rule, from src.cohort
-            dropped.append(uid)
-            continue
-        tr_idx, te_idx = np.where(train_mask(te, c))[0], np.where(te)[0]
-        prob = gh.fit_predict(tr_idx, te_idx, trial_seed)
-        per_target[str(uid)] = float(auroc_defined(y[te], prob))
-    if not per_target:
-        raise ValueError(f'trial {trial.number}: every cohort target was single-class')
-    trial.set_user_attr('ligand_encoder', arch)
-    trial.set_user_attr('trial_seed', trial_seed)
-    trial.set_user_attr('n_folds_dropped', len(dropped))
-    # the per-trial per-target scores and count the frozen path also records
-    trial.set_user_attr('per_target_aurocs', per_target)
-    trial.set_user_attr('n_targets_evaluated', len(per_target))
-    return float(np.mean(list(per_target.values())))
 
 
 def _objective_targets(objective, df):
@@ -857,7 +849,8 @@ def _objective_loto(trial, objective, trial_seed, device, c, df, y, targets, coh
     """LOTO objective for a non-binary formulation, scored by Spearman rank.
     Unreachable in this release: it is gated on continuous labels that are null."""
     T, kind, out_dim = _objective_targets(objective, df)
-    X, dims = build_features(trial, df)
+    X, dims = build_features(trial, df, defer_normalize=True)
+    normalize = dims.get('normalize', False)
     finite = np.isfinite(T).all(axis=1)
     scores, dropped = [], []
     for uid in cohort:
@@ -865,7 +858,10 @@ def _objective_loto(trial, objective, trial_seed, device, c, df, y, targets, coh
         trm, tem = train_mask(te, c) & finite, te & finite
         if tem.sum() < 2 or trm.sum() < 10:
             dropped.append(uid); continue
-        pred = _train_continuous(kind, out_dim, X[trm], T[trm], X[tem], trial, trial_seed, device)
+        X_tr, X_te = X[trm], X[tem]
+        if normalize:
+            X_tr, X_te = _fold_normalize(X_tr, X_te)
+        pred = _train_continuous(kind, out_dim, X_tr, T[trm], X_te, trial, trial_seed, device)
         per_task = [_spearman(T[tem][:, j], pred[:, min(j, pred.shape[1] - 1)])
                     for j in range(T.shape[1])]
         scores.append(float(np.mean(per_task)))
@@ -957,9 +953,6 @@ def _encoder_finetune_objective(trial, encoder_mode, objective, trial_seed, devi
 
 def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space):
     """Mean LOTO AUROC over the primary cohort for one trial."""
-    lig = trial.suggest_categorical('ligand_encoder', active_levels(space, 'ligand_encoder'))
-    if lig != 'none':
-        return _graph_objective(trial, lig, trial_seed, device, c, df, y, targets, cohort)
     objective = trial.suggest_categorical('objective', active_levels(space, 'objective'))
     encoder_mode = trial.suggest_categorical('encoder_mode', active_levels(space, 'encoder_mode'))
     if encoder_mode != 'frozen':
@@ -967,7 +960,8 @@ def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space):
                                            device, c, df, y, targets, cohort)
     if objective != 'binary':
         return _objective_loto(trial, objective, trial_seed, device, c, df, y, targets, cohort)
-    X, dims = build_features(trial, df)
+    X, dims = build_features(trial, df, defer_normalize=True)
+    normalize = dims.get('normalize', False)
     use_wt = dims.get('use_warhead_transfer', False)
     Xwh = warhead_morgan(df['smiles'].values) if use_wt else None
     n_random = space['trial_budget']['n_random']  # the unpruned startup-phase size
@@ -979,6 +973,8 @@ def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space):
             continue
         tr = train_mask(te, c)
         X_tr, X_te = X[tr], X[te]
+        if normalize:
+            X_tr, X_te = _fold_normalize(X_tr, X_te)
         if use_wt:
             a = compute_transfer_rate(Xwh[tr], Xwh[tr], y[tr], k=10)
             b = compute_transfer_rate(Xwh[te], Xwh[tr], y[tr], k=10)

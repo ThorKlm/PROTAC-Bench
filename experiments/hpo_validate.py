@@ -1,13 +1,18 @@
-"""Validate the top HPO configurations from the deposited studies.
+"""Validate the top HPO configurations from a study directory.
 
-Reads the two Optuna databases in data/hpo/ (hpo_v2_seed0/1.db), merges their
-completed trials, and extracts the top configurations by search objective. Each
-configuration is re-evaluated on the primary 61-fold cohort (deduplicated,
-constituent-excluded, single-accession) at the canonical seeds, reconstructing
-its features and prediction head with experiments/hpo_search.py. The artefact
-records the seeds, the cohort, the number of configurations, and for each
-configuration its search objective (the 15-target LOTO AUROC it was selected on)
-and its validated value on the primary cohort, in the schema the engine emits.
+Reads the two Optuna databases (hpo_v2_seed0/1.db) under the configured study
+directory (PB_HPO_DIR, default data/hpo_rerun; the deposited studies are no longer
+shipped), merges their completed trials, and extracts the top configurations by
+search objective. Each configuration is re-evaluated on the primary 61-fold cohort
+(deduplicated, constituent-excluded, single-accession) at the canonical seeds,
+reconstructing its features and prediction head with experiments/hpo_search.py. The
+artefact records the seeds, the cohort, the number of configurations, and for each
+configuration its search objective (the primary-cohort LOTO AUROC over 61 targets it
+was selected on) and its validated value on the primary cohort, in the schema the
+engine emits. The search objective is a single-seed, selection-biased point estimate
+and is not comparable with the suite's ten-seed reference value; the validated value
+here, re-evaluated at the ten canonical seeds in the engine schema, is the comparable
+stage.
 
 The embedding matrices each configuration needs are checked first; any absent one
 raises MissingEmbeddingMatrices by name rather than failing obscurely. fANOVA is
@@ -33,8 +38,8 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 # the two deposited study seeds that name the searches, not the run-seed list
 from src.seeds import STUDY as SEEDS_SEARCHED
-# study directory chosen by reproduce.py --hpo-dir (PB_HPO_DIR); default data/hpo
-HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo')
+# study directory chosen by reproduce.py --hpo-dir (PB_HPO_DIR); default the rerun dir
+HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo_rerun')
 DB = HPO_DIR + '/hpo_v2_seed{}.db'
 N_TOP = 10
 OUT = 'results/hpo_validate.json'
@@ -65,14 +70,21 @@ class FixedTrial:
     def __init__(self, params):
         self._p = dict(params)
 
+    def _get(self, name):
+        # a replayed configuration is exactly the stored one or an error, never a substituted bound
+        if name not in self._p:
+            raise KeyError(f'replayed configuration is missing parameter {name!r}; '
+                           f'it cannot be reconstructed from the stored trial')
+        return self._p[name]
+
     def suggest_categorical(self, name, choices):
-        return self._p.get(name, choices[0])
+        return self._get(name)
 
     def suggest_int(self, name, low, high):
-        return self._p.get(name, low)
+        return self._get(name)
 
     def suggest_float(self, name, low, high, log=False):
-        return self._p.get(name, low)
+        return self._get(name)
 
     def set_user_attr(self, *a, **k):
         pass

@@ -1,13 +1,14 @@
 """Trial-population analysis of the hyperparameter search.
 
-Reads the two deposited Optuna studies in data/hpo/ (hpo_v2_seed0/1.db) so both
-searches are covered uniformly. Summarises the trial population and the
+Reads the two Optuna studies (hpo_v2_seed0/1.db) under the configured study
+directory (default data/hpo_rerun; the deposited studies are no longer shipped) so
+both searches are covered uniformly. Summarises the trial population and the
 maximum-over-trials inflation (the best trial's objective above the population
 mean) per study and pooled, the per-head and per-flag marginals, and the target
 cohort the search objective was scored on.
 No model is fit and no search is run. The per-search head-type and warhead-transfer
 frequencies and the top-fifty configuration overlap between searches are read from
-data/hpo/hpo_analysis.json and surfaced alongside the trial population.
+the study directory's hpo_analysis.json and surfaced alongside the trial population.
 Absent an input, a named error is raised. Written to results/hpo_trials.json.
 """
 import json, math, os, sys
@@ -23,8 +24,8 @@ from src.seeds import STUDY as SEEDS
 # the random-startup count, read from the search module so search and analysis agree
 from experiments.hpo_search import N_RANDOM
 # the study directory is an explicit choice (reproduce.py --hpo-dir sets PB_HPO_DIR),
-# recorded in the artefact; the documented default is the deposited data/hpo
-HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo')
+# recorded in the artefact; the documented default is the rerun dir the reader writes
+HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo_rerun')
 DB = HPO_DIR + '/hpo_v2_seed{}.db'
 ANALYSIS = HPO_DIR + '/hpo_analysis.json'
 OUT = 'results/hpo_trials.json'

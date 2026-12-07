@@ -8,7 +8,7 @@ architecture in the engine's schema. Requires torch, torch-geometric and a CUDA
 device.
 """
 
-import sys, os, json, argparse, subprocess
+import sys, os, json, argparse
 from datetime import datetime
 import numpy as np
 from collections import defaultdict
@@ -30,6 +30,7 @@ from rdkit import Chem
 from sklearn.metrics import roc_auc_score
 
 from src.cohort import DEFINITION, load as load_cohort, masks, meta as cohort_meta
+from src.engine import git_commit
 
 
 def require_cuda():
@@ -192,6 +193,7 @@ def train_gnn(model, train_loader, val_loader, device, lr=1e-3, epochs=100, pati
     best_val_auc = 0
     best_state = None
     wait = 0
+    val_two_class = False  # whether the validation split ever carried both classes
 
     for epoch in range(epochs):
         model.train()
@@ -217,6 +219,7 @@ def train_gnn(model, train_loader, val_loader, device, lr=1e-3, epochs=100, pati
 
         if len(set(labels)) < 2:
             continue
+        val_two_class = True
         val_auc = roc_auc_score(labels, preds)
 
         if val_auc > best_val_auc:
@@ -228,6 +231,11 @@ def train_gnn(model, train_loader, val_loader, device, lr=1e-3, epochs=100, pati
             if wait >= patience:
                 break
 
+    if not val_two_class:
+        # never substitute an unselected model: a single-class validation split names itself
+        raise ValueError('graph-head early-stopping validation split never carried '
+                         'two classes across all epochs, so no model could be selected; '
+                         'the fold is not scored from a randomly initialised model')
     if best_state is not None:
         model.load_state_dict(best_state)
     return model
@@ -462,9 +470,7 @@ def main():
             **cohort_meta(c, seeds), 'n_rows': int(len(df)),
             'n_valid_graphs': int(valid_count), 'device': str(device),
             'torch': torch.__version__,
-            'git_commit': subprocess.run(['git', 'rev-parse', '--short', 'HEAD'],
-                                         capture_output=True, text=True,
-                                         check=True).stdout.strip(),
+            'git_commit': git_commit(),
             'timestamp': datetime.now().isoformat(timespec='seconds'),
         }
         with open(args.output, 'w') as f:
