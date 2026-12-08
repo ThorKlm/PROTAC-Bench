@@ -1,0 +1,82 @@
+{
+ "arm": "cross_e3",
+ "spec": {
+  "morgan": true,
+  "exclusions": {
+   "constituent": false
+  }
+ },
+ "macro_auroc": 0.6401,
+ "seed_sd": 0.009,
+ "mean_ap": 0.6561,
+ "ap_seed_sd": 0.0186,
+ "per_target_sd": 0.0195,
+ "target_se": 0.0113,
+ "n_targets_paired": 3,
+ "n_folds_dropped": {
+  "42": 0,
+  "0": 0,
+  "1": 0,
+  "2": 0,
+  "3": 0,
+  "4": 0,
+  "5": 0,
+  "6": 0,
+  "7": 0,
+  "8": 0
+ },
+ "folds_dropped": {},
+ "per_seed_macro": {
+  "42": 0.6282,
+  "0": 0.6332,
+  "1": 0.6305,
+  "2": 0.6352,
+  "3": 0.6378,
+  "4": 0.6552,
+  "5": 0.6502,
+  "6": 0.648,
+  "7": 0.6379,
+  "8": 0.6449
+ },
+ "per_target": {
+  "CRBN": 0.6352,
+  "Other": 0.6616,
+  "VHL": 0.6235
+ },
+ "elapsed_min": 2.2,
+ "_meta": {
+  "seeds": [
+   42,
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "n_targets": 61,
+  "cohort": "cross_e3_recruited_ligase",
+  "min_n": 10,
+  "min_rate": 0.1,
+  "max_rate": 0.9,
+  "constituent_excluded": false,
+  "smiles_dedup": true,
+  "cohort_name": "primary",
+  "n_folds": 3,
+  "model": "rf",
+  "model_params": {
+   "n_estimators": 200,
+   "min_samples_leaf": 3,
+   "class_weight": "balanced"
+  },
+  "morgan_bits": 2048,
+  "radius": 2,
+  "git_commit": "ad86568",
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "sklearn": "1.9.1"
+ }
+}

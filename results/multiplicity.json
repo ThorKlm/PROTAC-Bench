@@ -1,0 +1,159 @@
+{
+ "procedure": "Benjamini-Hochberg FDR",
+ "level": 0.05,
+ "citation": "Benjamini & Hochberg, Controlling the False Discovery Rate, JRSS-B 1995, doi:10.1111/j.2517-6161.1995.tb02031.x",
+ "family_declared": 20,
+ "family_size_corrected": 20,
+ "family": [
+  {
+   "comparison": "ladder:cell_1100_vs_C0",
+   "raw_p": 0.865547,
+   "q_value": 0.865547,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "ladder:cell_1110_vs_C0",
+   "raw_p": 0.708682,
+   "q_value": 0.820419,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "ladder:cell_1111_vs_C0",
+   "raw_p": 5.8e-05,
+   "q_value": 0.000144,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "fewshot:k1_vs_k0",
+   "raw_p": 0.007869,
+   "q_value": 0.017486,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "fewshot:k3_vs_k0",
+   "raw_p": 3e-06,
+   "q_value": 9e-06,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "fewshot:k5_vs_k0",
+   "raw_p": 0.0,
+   "q_value": 0.0,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "fewshot:k10_vs_k0",
+   "raw_p": 0.0,
+   "q_value": 0.0,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "fewshot:k1_random_vs_band",
+   "raw_p": 0.738377,
+   "q_value": 0.820419,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "fewshot:k3_random_vs_band",
+   "raw_p": 0.20676,
+   "q_value": 0.344601,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "fewshot:k5_random_vs_band",
+   "raw_p": 0.479741,
+   "q_value": 0.599677,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "fewshot:k10_random_vs_band",
+   "raw_p": 0.79407,
+   "q_value": 0.835863,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "fewshot:k1_random_vs_k0",
+   "raw_p": 5.1e-05,
+   "q_value": 0.000144,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "fewshot:k3_random_vs_k0",
+   "raw_p": 0.0,
+   "q_value": 1e-06,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "fewshot:k5_random_vs_k0",
+   "raw_p": 0.0,
+   "q_value": 1e-06,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "fewshot:k10_random_vs_k0",
+   "raw_p": 0.0,
+   "q_value": 0.0,
+   "significant_unadjusted": true,
+   "significant_adjusted": true
+  },
+  {
+   "comparison": "nonkinase:C0_all_full_vs_morgan",
+   "raw_p": 0.1341,
+   "q_value": 0.2682,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "nonkinase:C1_nonkinase_full_vs_morgan",
+   "raw_p": 0.2854,
+   "q_value": 0.439077,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "nonkinase:C2_kinaseonly_full_vs_morgan",
+   "raw_p": 0.3146,
+   "q_value": 0.449429,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "nonkinase:C3_nobromo_full_vs_morgan",
+   "raw_p": 0.192,
+   "q_value": 0.344601,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  },
+  {
+   "comparison": "nonkinase:C4_nokinase_nobromo_full_vs_morgan",
+   "raw_p": 0.3945,
+   "q_value": 0.526,
+   "significant_unadjusted": false,
+   "significant_adjusted": false
+  }
+ ],
+ "_meta": {
+  "sources": [
+   "results/contrasts.json",
+   "results/nonkinase.json"
+  ],
+  "git_commit": "291dddb",
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "sklearn": "1.9.1"
+ }
+}

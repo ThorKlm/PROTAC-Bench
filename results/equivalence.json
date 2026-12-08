@@ -1,0 +1,84 @@
+{
+ "sesoi": 0.02,
+ "resolution": {
+  "n_comparisons": 6,
+  "median_half_width": 0.0357,
+  "median_n_targets": 61,
+  "median_targets_needed": 195,
+  "formula": "normal-approximation TOST sample size, n_needed = n*(half_width/sesoi)^2 (half-width ~ 1/sqrt(n))"
+ },
+ "sesoi_reason": "smallest AUROC difference that would alter a practical held-out-target screening decision",
+ "rule": "90% target-clustered bootstrap interval of the mean paired per-target AUROC difference against +/-sesoi (TOST at alpha=0.05)",
+ "reference": "cell_1000",
+ "n_bootstrap": 10000,
+ "bootstrap_seed": 42,
+ "citation": "Lakens 2017 doi:10.1177/1948550617697177; Lakens, Scheel & Isager 2018 doi:10.1177/2515245918770963; Altman & Bland BMJ 1995 doi:10.1136/bmj.311.7003.485",
+ "comparisons": [
+  {
+   "comparison": "xgb_morgan_vs_cell_1000",
+   "n_targets": 61,
+   "delta": -0.0473,
+   "ci90": [
+    -0.0884,
+    -0.0075
+   ],
+   "verdict": "inconclusive"
+  },
+  {
+   "comparison": "knn_morgan_vs_cell_1000",
+   "n_targets": 61,
+   "delta": -0.056,
+   "ci90": [
+    -0.0988,
+    -0.0133
+   ],
+   "verdict": "inconclusive"
+  },
+  {
+   "comparison": "chemberta_vs_cell_1000",
+   "n_targets": 61,
+   "delta": -0.0552,
+   "ci90": [
+    -0.085,
+    -0.0268
+   ],
+   "verdict": "different"
+  },
+  {
+   "comparison": "morgan_esm_vs_cell_1000",
+   "n_targets": 61,
+   "delta": -0.0318,
+   "ci90": [
+    -0.0617,
+    -0.0037
+   ],
+   "verdict": "inconclusive"
+  },
+  {
+   "comparison": "gin_vs_cell_1000",
+   "n_targets": 61,
+   "delta": -0.0293,
+   "ci90": [
+    -0.0653,
+    0.0057
+   ],
+   "verdict": "inconclusive"
+  },
+  {
+   "comparison": "bond_mpnn_vs_cell_1000",
+   "n_targets": 61,
+   "delta": -0.0079,
+   "ci90": [
+    -0.0435,
+    0.0283
+   ],
+   "verdict": "inconclusive"
+  }
+ ],
+ "_meta": {
+  "git_commit": "291dddb",
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "sklearn": "1.9.1"
+ }
+}

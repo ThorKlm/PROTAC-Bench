@@ -1,0 +1,64 @@
+{
+ "arms": {
+  "random": 0.8374,
+  "cross_publication": 0.6801,
+  "loto": 0.6796
+ },
+ "bound": {
+  "point": 0.1572,
+  "ci95": [
+   0.0828,
+   0.2291
+  ]
+ },
+ "crosspub_minus_loto": {
+  "point": 0.0006,
+  "ci95": [
+   -0.0292,
+   0.0324
+  ]
+ },
+ "n_folds_dropped": {
+  "42": 0,
+  "0": 0,
+  "1": 0,
+  "2": 0,
+  "3": 0,
+  "4": 0,
+  "5": 0,
+  "6": 0,
+  "7": 0,
+  "8": 0
+ },
+ "folds_dropped": {},
+ "_meta": {
+  "seeds": [
+   42,
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "n_targets": 35,
+  "n_paired_folds": 84,
+  "n_bootstrap": 5000,
+  "bootstrap_seed": 42,
+  "rf": {
+   "n_estimators": 200,
+   "min_samples_leaf": 3,
+   "max_features": "sqrt",
+   "class_weight": "balanced"
+  },
+  "fold_source": "data/cross_lab_folds.json",
+  "elapsed_min": 95.8,
+  "git_commit": "ad86568",
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "sklearn": "1.9.1"
+ }
+}
