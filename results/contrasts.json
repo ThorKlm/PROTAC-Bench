@@ -123,7 +123,7 @@
   }
  },
  "_meta": {
-  "git_commit": "291dddb",
+  "git_commit": "aa180e4",
   "python": "3.12.16",
   "numpy": "2.5.5",
   "sklearn": "1.9.1"

@@ -5,7 +5,16 @@
   "median_half_width": 0.0357,
   "median_n_targets": 61,
   "median_targets_needed": 195,
-  "formula": "normal-approximation TOST sample size, n_needed = n*(half_width/sesoi)^2 (half-width ~ 1/sqrt(n))"
+  "formula": "resolution target, no power term: n_needed = n*(half_width/sesoi)^2 is the target count at which the bootstrap CI half-width equals the sesoi (half-width ~ 1/sqrt(n))"
+ },
+ "powered_equivalence": {
+  "name": "powered TOST equivalence sample size",
+  "median_targets_needed": 616,
+  "alpha": 0.05,
+  "power": 0.8,
+  "formula": "n = (z_{1-alpha} + z_{1-beta/2})^2 * sigma^2 / sesoi^2",
+  "assumptions": "paired per-target differences approximately normal with true difference zero, two one-sided tests at alpha and power 1-beta, sigma from the half-width (half-width ~ z_{1-alpha}*sigma/sqrt(n))",
+  "citation": "Lakens 2017 doi:10.1177/1948550617697177"
  },
  "sesoi_reason": "smallest AUROC difference that would alter a practical held-out-target screening decision",
  "rule": "90% target-clustered bootstrap interval of the mean paired per-target AUROC difference against +/-sesoi (TOST at alpha=0.05)",
@@ -76,7 +85,7 @@
   }
  ],
  "_meta": {
-  "git_commit": "291dddb",
+  "git_commit": "aa180e4",
   "python": "3.12.16",
   "numpy": "2.5.5",
   "sklearn": "1.9.1"
