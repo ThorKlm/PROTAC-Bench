@@ -17,9 +17,10 @@ from sklearn.model_selection import StratifiedKFold
 from src.seeds import CANONICAL
 from src.data_utils import compute_morgan
 from src.evaluation import _get_scaffold
-from src.engine import model_for, provenance
+from src.engine import model_for, provenance, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
 
-RF = dict(n_estimators=200, min_samples_leaf=3, class_weight='balanced', n_jobs=6)
+RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
+          class_weight=CLASS_WEIGHT, n_jobs=6)
 HEAD = sys.argv[1] if len(sys.argv) > 1 else 'rf'
 OUT = f'results/protocols{"" if HEAD == "rf" else "_" + HEAD}.json'
 

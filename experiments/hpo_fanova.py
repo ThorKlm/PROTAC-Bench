@@ -38,6 +38,8 @@ DB = HPO_DIR + '/hpo_v2_seed{}.db'
 OUT = 'results/hpo_fanova.json'
 # fixes the fANOVA evaluator's internal forest; a single design constant
 FANOVA_SEED = 42
+# fixes the fANOVA surrogate forest; a design constant, not drawn from the run-seed list
+SURROGATE_SEED = 0
 
 
 def _require(seed):
@@ -95,10 +97,9 @@ def surrogate_r2(study):
             cat = s.where(s.notna(), other='absent').astype(str)
             blocks.append(pd.get_dummies(cat, prefix=col))
     X = pd.concat(blocks, axis=1).astype(float).values
-    # random_state fixes the surrogate forest; the attribution is a design
-    # constant and must not depend on the run-seed list
+    # random_state fixes the surrogate forest; SURROGATE_SEED is a declared design constant
     rf = RandomForestRegressor(n_estimators=400, oob_score=True,
-                               random_state=0, n_jobs=-1)
+                               random_state=SURROGATE_SEED, n_jobs=-1)
     rf.fit(X, y)
     return round(float(rf.oob_score_), 4), int(X.shape[1])
 

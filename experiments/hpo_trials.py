@@ -89,6 +89,13 @@ def search_cohort():
                      f'the cohort the search objective was scored on is unknown')
 
 
+def screening_record():
+    """The screening subset, rule, count and stage-scale label from the study manifest."""
+    st = optuna.load_study(study_name=f'hpo_v2_seed{SEEDS[0]}',
+                           storage=f'sqlite:///{DB.format(SEEDS[0])}')
+    return (st.user_attrs.get('search_space') or {}).get('screening')
+
+
 def search_analysis():
     """Per-search head-type and warhead-transfer selection frequencies and the
     top-fifty configuration overlap between searches, read from the deposited
@@ -158,6 +165,7 @@ def main():
                populations=populations, inflation=inflation, per_head=per_head,
                flag_marginals=flag_marginals, top_configs=top_configs,
                search_cohort=search_cohort(),
+               screening=screening_record(),
                search_analysis=search_analysis(),
                _meta=dict(seeds=list(SEEDS), trial_seed=TRIAL_SEED,
                           hpo_dir=HPO_DIR,

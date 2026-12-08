@@ -11,10 +11,11 @@ sys.path.insert(0, '.')
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
 from src.seeds import CANONICAL
-from src.data_utils import compute_morgan
-from src.engine import versions
+from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS
+from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
 
-RF = dict(n_estimators=200, min_samples_leaf=3, class_weight='balanced', n_jobs=-1)
+RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
+          class_weight=CLASS_WEIGHT, n_jobs=-1)
 FOLD_FILE = 'data/temporal_prospective_folds.json'
 OUT = 'results/temporal.json'
 
@@ -54,9 +55,7 @@ def main():
                n_test_targets_total=len(set(tg[te])), n_test_targets_evaluable=len(ev),
                n_train_rows=int(len(tr)), n_test_rows=int(len(te)),
                per_seed_macro={str(s): round(m, 4) for s, m in zip(CANONICAL, mac)},
-               per_target={t: round(float(a), 4) for t, a in zip(ev, pt)},
-               per_seed=per_seed,
-               _meta=dict(seeds=list(CANONICAL), rf=RF, morgan_bits=2048, radius=2,
+               _meta=dict(seeds=list(CANONICAL), rf=RF, morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
                           fold_file=FOLD_FILE,
                           elapsed_min=round((time.time() - t0) / 60, 1), **versions()))
     json.dump(out, open(OUT, 'w'), indent=2)

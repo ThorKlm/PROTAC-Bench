@@ -43,15 +43,15 @@ the few-shot arm at ten labelled shots the cohort falls from 61 targets to 56,
 because five held-out sets lose class balance once ten of their rows move into
 training; the dropped folds are named in that artefact.
 
-Before the experiments run, the entry point builds any missing inputs from the
-corpus: the leave-one-target-out and leave-one-family-out fold files, and the
-ChemBERTa and ESM-2 embedding matrices (downloading two checkpoints on first
-run). `PB_NJOBS` sets the number of worker processes for the forest arms. The
-graph-head experiments require a CUDA device and raise a named error without
-one; an experiment whose input is absent fails by name rather than being
-silently skipped.
+Before the experiments run, the entry point regenerates the two rebuildable fold
+files from the released corpus when they are absent — the leave-one-target-out and
+leave-one-family-out folds — names each regeneration in the document, and verifies
+it against its recorded sha256. Every other deposited input, the embedding matrices
+included, stops the run by name when absent rather than being silently rebuilt or
+skipped. `PB_NJOBS` sets the number of worker processes for the forest arms. The
+graph-head experiments require a CUDA device and raise a named error without one.
 
-Every deposited file listed in `data/croissant.json` is verified against its recorded sha256 when the suite first reads data, and the run fails by name on a mismatch. The LOTO and LOFO fold files are additionally verified against a fresh rebuild at startup and fail by name if stale; the cross-publication and temporal-prospective fold files cannot be rebuilt without the unreleased `data/master_df.csv` and so are not rebuild-checked.
+Every deposited file listed in `data/croissant.json` — the corpus, ADMET scores, fold files, sequences and every embedding matrix the suite reads — is verified against its recorded sha256 when the suite first reads data, and the run fails by name on a mismatch, and by name when a non-rebuildable deposit is absent (a removed deposit is never used silently). The two rebuildable fold files (LOTO and LOFO) are additionally regenerated from the corpus when absent, named in the document, and compared against a fresh rebuild when present, failing by name if stale; the cross-publication and temporal-prospective fold files cannot be rebuilt without the unreleased `data/master_df.csv` and so stop the run by name when absent.
 
 The reported cohort is `primary`: the LOTO single-accession targets with constituent
 exclusion and SMILES deduplication. The `retained` cohort — the 65 LOTO-eligible
@@ -68,6 +68,32 @@ worker count. The graph arms are seed-fixed but not bit-identical, because cuDNN
 `index_add` are nondeterministic. The reported expected calibration error is a ten-bin
 equal-width estimate with a known downward bias and sensitivity to the bin count.
 
+## Interpretation
+
+The reproduction document carries only field names, values, computed verdict labels
+and recorded absences; the reasons and claims live here, not in the document:
+
+- The declared equivalence margin (SESOI) of 0.02 AUROC is the smallest AUROC
+  difference that would alter a practical held-out-target screening decision.
+- In the temporal-prospective experiment no difference against any reference is
+  supported: at the reported `target_se` over the evaluable test targets the
+  interval half-width is too wide to place the arm against any reference.
+- The hyperparameter search detects no improvement over the reference. This is
+  absence of evidence, not evidence of absence (Altman & Bland, BMJ 1995,
+  doi:10.1136/bmj.311.7003.485); a target-clustered equivalence verdict is not
+  computed because the search objective is single-seed, selection-biased and scored
+  on 61 targets.
+
+## Provenance of the committed artefacts
+
+The artefacts in `results/` were produced at commit `ad86568`. Every commit since
+then changed only reporting or the optional hyperparameter search — no model, fold,
+cohort or metric — so the committed values still describe the current suite. The
+reproduction document prints each per-artefact commit mismatch by name; a few
+reporting artefacts carry earlier commits (`corpus.json` at `ba49c71`; the
+`calibration`, `contrasts`, `equivalence` and `multiplicity` artefacts at `291dddb`)
+and surface there.
+
 ## Hyperparameter search
 
     .venv/bin/python reproduce.py --hpo
@@ -78,7 +104,22 @@ yourself: run `--hpo-search` first, which writes its studies under `data/hpo_rer
 (set by `--storage-dir`, never `data/hpo/`), then point `--hpo` at that directory
 with `--hpo-dir` (the rendered document states which directory and studies it used).
 `--hpo-search` needs a CUDA device, and the finetuning levels of the search space are
-reachable only under `--enable-encoder-finetune`. The two deposited studies are no
+reachable only under `--enable-encoder-finetune`.
+
+The search runs in two stages. The screening stage is an affordable budget of two
+studies of 200 trials each, 150 of them random; this budget is declared once as
+`N_TRIALS` (200) and `N_RANDOM` (150) in `experiments/hpo_search.py`, which the
+command-line defaults (`--n-trials`, `--n-random`) and the study manifest both read,
+so they cannot diverge. Passing
+`--screening-targets 15` scores each trial on a deterministic, recorded subset of the
+primary cohort — a uniform sample without replacement under the canonical seed, its
+rule, count and ranked identifiers stored in the study manifest — so the stage is
+cheap, while the flag absent keeps the objective on the full primary cohort. The
+screening objective is single-seed and selection-biased and so is not on the scale of
+the suite's ten-seed reference value; the validation stage, `--hpo` running
+`experiments/hpo_validate.py`, re-evaluates the top configurations over the full
+61-target cohort at the full canonical seed list and is the comparable, reference-scale
+stage. The two deposited studies are no
 longer shipped in this code release — they predate a search-space axis and fail strict
 replay — and remain in the dataset's archival deposit at
 <https://huggingface.co/datasets/ThorKl/protac-bench>; a rerun is a fresh search, not
@@ -118,8 +159,16 @@ The dataset is described in `data/croissant.json` and released under
                                from per-row publication metadata (doi, pub_year) in data/master_df.csv,
                                which is not released, so they cannot be rebuilt or verified from the release
     data/target_sequences.json UniProt sequences for the targets
-    data/embeddings/           ChemBERTa, MolFormer and ESM-2 matrices with their provenance.json
-                               (deposited; experiments/build_embeddings.py rebuilds them when absent)
+    data/embeddings/           deposited molecule and protein embedding matrices; a removed matrix stops the
+                               run by name (experiments/build_embeddings.py rebuilds them out of band). The
+                               default document reads only chemberta_rows.npy (the chemberta arm),
+                               esm2_650m_targets.npy (the morgan_esm arm) and target_ids.npy (the target row
+                               key). The remaining matrices are inputs of the optional --hpo search only, kept
+                               so a rerun has its encoder levels and read by nothing in the default document:
+                               molformer_rows.npy is the molformer mol_encoder level; esm2_8m/35m/150m/3b_targets.npy
+                               are the smaller and larger ESM-2 prot_encoder scales; ankh_large_targets.npy,
+                               prostt5_targets.npy and prot_t5_xl_targets.npy are the Ankh-large and T5
+                               prot_encoder levels; provenance.json records how each matrix was built.
 
 Molecule embeddings use `seyonec/ChemBERTa-zinc-base-v1` (revision
 `761d6a18cf99db371e0b43baf3e2d21b3e865a20`); protein embeddings use

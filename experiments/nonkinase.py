@@ -12,21 +12,15 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
 from scipy.stats import wilcoxon
 from src.seeds import CANONICAL
-from src.data_utils import compute_morgan, get_eligible_targets, load_admet
+from src.data_utils import compute_morgan, get_eligible_targets, load_admet, MORGAN_BITS, MORGAN_RADIUS
 from src.features import compute_transfer_rate
-from src.engine import versions
+from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
+from src.families import KINASE_TARGETS, BROMO_TARGETS
 
-RF = dict(n_estimators=200, min_samples_leaf=3, max_features='sqrt',
-          class_weight='balanced', n_jobs=-1)
+RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF, max_features='sqrt',
+          class_weight=CLASS_WEIGHT, n_jobs=-1)
 DATA = 'data/protac_bench.csv'
 OUT = 'results/nonkinase.json'
-
-KINASE_TARGETS = {
-    'P24941', 'P11802', 'P49336', 'P00533', 'P08581', 'P15056',
-    'P06239', 'Q02750', 'P36888', 'P33981', 'P30530', 'Q08881',
-    'Q16539', 'Q06187', 'Q07889', 'P36897', 'Q13422', 'P50750',
-    'P49840', 'Q14004', 'Q5S007', 'Q9UM73', 'Q9NYV4', 'Q96SW2'}
-BROMO_TARGETS = {'O60885', 'P25440', 'Q15059', 'Q9NWZ3', 'O60674', 'O60760'}
 
 
 def _paired_p(a, b):
@@ -111,7 +105,7 @@ def main():
     for v in conditions.values():
         v['delta_vs_C0'] = round(v['morgan_auroc'] - c0, 4)
     res = dict(conditions=conditions,
-               _meta=dict(seeds=list(CANONICAL), rf=RF, morgan_bits=2048, radius=2,
+               _meta=dict(seeds=list(CANONICAL), rf=RF, morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
                           elapsed_min=round((time.time() - t0) / 60, 1), **versions()))
     json.dump(res, open(OUT, 'w'), indent=2)
     print('wrote', OUT, file=sys.stderr)

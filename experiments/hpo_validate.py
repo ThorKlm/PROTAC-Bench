@@ -176,6 +176,7 @@ def validate_config(params, c, folds, seeds, device):
                 ap_seed_sd=round(float(np.std(aps, ddof=1)), 4) if len(aps) > 1 else None,
                 per_target_sd=round(float(pt.std(ddof=1)), 4),
                 target_se=round(float(pt.std(ddof=1) / len(pt) ** 0.5), 4),
+                n_targets_evaluated=len(folds), n_seeds=len(seeds),  # 61 folds, full canonical list
                 n_targets_paired=len(tg),
                 per_seed_macro={str(s): round(m, 4) for s, m in zip(seeds, mac)},
                 per_target={t: round(float(v), 4) for t, v in zip(tg, pt)})
@@ -209,7 +210,11 @@ def main():
 
     res = dict(experiment='hpo_validate',
                studies=[f'hpo_v2_seed{s}' for s in SEEDS_SEARCHED],
-               n_configs=len(out_configs), configs=out_configs,
+               n_configs=len(out_configs), n_top=N_TOP, ordering='descending search objective',
+               stage='validation: the comparable ten-seed reference-scale stage; the search '
+                     'objective it is measured against is the screening stage and is not on this scale',
+               n_targets_evaluated=len(folds), n_seeds=len(seeds),
+               configs=out_configs,
                _meta={**meta(c, seeds, n_folds=len(folds)), **versions(),
                       'supported_mol_encoders': sorted(SUPPORTED_MOL),
                       'supported_prot_encoders': sorted(SUPPORTED_PROT)})

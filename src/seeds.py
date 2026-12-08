@@ -9,5 +9,6 @@ def parse(arg):
 
 STUDY = (0, 1)
 """The two hyperparameter-search studies, identified by the seed each is run
-under: the declared budget is two studies of one thousand trials each. Both the
-search and its analysis read these seeds from here, not a private constant."""
+under. Both the search and its analysis read these seeds from here, not a private
+constant; the per-study trial budget is declared once in experiments/hpo_search.py
+(N_TRIALS, N_RANDOM)."""

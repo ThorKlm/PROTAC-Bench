@@ -12,12 +12,13 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
 from src.seeds import CANONICAL
 from src.cohort import load, masks
-from src.data_utils import compute_morgan
-from src.engine import versions
+from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS
+from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
 
 PLM_SCALES = ('8M', '35M', '150M', '650M', '3B')
 EMB_DIR = 'data/embeddings'
-RF = dict(n_estimators=500, min_samples_leaf=3, class_weight='balanced', n_jobs=-1)
+RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
+          class_weight=CLASS_WEIGHT, n_jobs=-1)
 OUT = 'results/plm_scaling.json'
 
 
@@ -79,7 +80,7 @@ def main():
         res[f'esm2_{scale}'] = dict(_loto_macro(np.hstack([Xm, M]), c),
                                     emb_dim=int(M.shape[1]))
     res['_meta'] = dict(seeds=list(CANONICAL), rf=RF, scales=list(PLM_SCALES),
-                        morgan_bits=2048, radius=2,
+                        morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
                         elapsed_min=round((time.time() - t0) / 60, 1), **versions())
     json.dump(res, open(OUT, 'w'), indent=2)
     print('wrote', OUT, file=sys.stderr)

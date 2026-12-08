@@ -15,6 +15,7 @@ from rdkit import Chem, DataStructs
 from rdkit.Chem import AllChem
 from src.evaluation import _get_scaffold
 from src.engine import provenance
+from src.data_utils import MORGAN_BITS, MORGAN_RADIUS
 
 NBINS = 100
 # the Tanimoto distribution is descriptive and uses a single cross-validation
@@ -48,7 +49,7 @@ def sweep(vals):
 
 
 def tanimoto_nn_by_protocol(smiles, y, loto_folds, n_folds, seed,
-                            radius=2, nbits=2048, dedup=False):
+                            radius=MORGAN_RADIUS, nbits=MORGAN_BITS, dedup=False):
     """Maximum Tanimoto to the nearest training compound, per split protocol.
 
     Random and scaffold folds are built exactly as the random-CV and released

@@ -11,7 +11,7 @@ No model is fit; everything is recomputed from stored per-target AUROCs.
 import json, glob, os, sys
 import numpy as np
 sys.path.insert(0, '.')
-from scipy.stats import wilcoxon
+from scipy.stats import wilcoxon, norm
 from src.engine import versions
 
 R = 'results'
@@ -28,6 +28,8 @@ MULT_CITE = ('Benjamini & Hochberg, Controlling the False Discovery Rate, '
 REFERENCE = 'cell_1000'
 PANEL = ('xgb_morgan', 'knn_morgan', 'chemberta', 'morgan_esm', 'gin', 'bond_mpnn')
 SESOI_AUROC = 0.02
+TOST_ALPHA = 0.05  # one-sided alpha of each TOST test (the 90% interval); a design constant
+TOST_POWER = 0.80  # target power for the powered equivalence sample size; a design constant
 EQ_BOOTSTRAP = 10000
 EQ_SEED = 42  # a fixed design constant, not the run-seed list
 EQ_CITE = ('Lakens 2017 doi:10.1177/1948550617697177; Lakens, Scheel & Isager '
@@ -209,7 +211,7 @@ def equivalence():
                          delta=round(float(dl.mean()), 4),
                          ci90=[round(lo, 4), round(hi, 4)],
                          verdict=_eq_verdict(lo, hi, SESOI_AUROC)))
-    # panel resolution: interval width now and the target count the declared margin needs
+    # panel resolution: interval width now and the target count at which the half-width equals the margin
     hws = [(r['ci90'][1] - r['ci90'][0]) / 2 for r in rows if 'ci90' in r]
     ns = [r['n_targets'] for r in rows if 'ci90' in r]
     needed = [int(np.ceil(n * (hw / SESOI_AUROC) ** 2)) for hw, n in zip(hws, ns)]
@@ -217,10 +219,25 @@ def equivalence():
                        median_half_width=round(float(np.median(hws)), 4),
                        median_n_targets=int(np.median(ns)),
                        median_targets_needed=int(np.median(needed)),
-                       formula='normal-approximation TOST sample size, '
-                               'n_needed = n*(half_width/sesoi)^2 (half-width ~ 1/sqrt(n))')
+                       formula='resolution target, no power term: n_needed = n*(half_width/sesoi)^2 '
+                               'is the target count at which the bootstrap CI half-width equals the '
+                               'sesoi (half-width ~ 1/sqrt(n))')
                   if hws else dict(absent='no resolvable panel comparison carries an interval'))
-    return dict(sesoi=SESOI_AUROC, resolution=resolution,
+    # the properly powered equivalence sample size: the resolution target understates it by the omitted power term
+    z_a, z_b = norm.ppf(1 - TOST_ALPHA), norm.ppf(1 - (1 - TOST_POWER) / 2)
+    powered_needed = [int(np.ceil((z_a + z_b) ** 2 * (hw * n ** 0.5 / z_a) ** 2 / SESOI_AUROC ** 2))
+                      for hw, n in zip(hws, ns)]
+    powered_equivalence = (dict(name='powered TOST equivalence sample size',
+                                median_targets_needed=int(np.median(powered_needed)),
+                                alpha=TOST_ALPHA, power=TOST_POWER,
+                                formula='n = (z_{1-alpha} + z_{1-beta/2})^2 * sigma^2 / sesoi^2',
+                                assumptions='paired per-target differences approximately normal with '
+                                            'true difference zero, two one-sided tests at alpha and '
+                                            'power 1-beta, sigma from the half-width '
+                                            '(half-width ~ z_{1-alpha}*sigma/sqrt(n))',
+                                citation='Lakens 2017 doi:10.1177/1948550617697177')
+                           if hws else dict(absent='no resolvable panel comparison carries an interval'))
+    return dict(sesoi=SESOI_AUROC, resolution=resolution, powered_equivalence=powered_equivalence,
                 sesoi_reason='smallest AUROC difference that would alter a practical '
                              'held-out-target screening decision',
                 rule='90% target-clustered bootstrap interval of the mean paired '

@@ -203,6 +203,78 @@
    "contentUrl": "data/embeddings/prot_t5_xl_targets.npy",
    "encodingFormat": "application/x-npy",
    "sha256": "4fdfee26b57352f5778cbe38b85ce3aa98aef1c20d8242dba00d41988abe72b3"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "chemberta_rows.npy",
+   "name": "chemberta_rows.npy",
+   "description": "ChemBERTa per-row molecule embeddings (10748 rows x 768 dims, float32); read by the default suite's chemberta arm.",
+   "contentUrl": "data/embeddings/chemberta_rows.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "1ccc106523ba4eacdb70ee9d692ffce287058716d4749b720544265ec8159944"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "esm2_650m_targets.npy",
+   "name": "esm2_650m_targets.npy",
+   "description": "ESM-2 650M mean-pooled target embeddings (173 targets x 1280 dims, float32); read by the default suite's morgan_esm arm.",
+   "contentUrl": "data/embeddings/esm2_650m_targets.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "28ac158dfdce3b4acaf54b2d141430784903871868d15018a3adf01d4dfaa5ed"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "target_ids.npy",
+   "name": "target_ids.npy",
+   "description": "UniProt accession row key for every target embedding matrix (173 targets); read by the default suite to align protein vectors to rows.",
+   "contentUrl": "data/embeddings/target_ids.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "12de68a8030725685e6d7d34236155eb9a86a09b162c6ca550269d5222cde6cc"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "molformer_rows.npy",
+   "name": "molformer_rows.npy",
+   "description": "MolFormer per-row molecule embeddings (10748 rows x 768 dims, float32); input of the optional HPO search only (molformer mol_encoder level), read by nothing in the default document.",
+   "contentUrl": "data/embeddings/molformer_rows.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "135c5150f4a1faea85a6fa0d13f15ee09a4f654981e447f3625991dcb7f84f22"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "esm2_8m_targets.npy",
+   "name": "esm2_8m_targets.npy",
+   "description": "ESM-2 8M mean-pooled target embeddings (173 targets x 320 dims, float32); input of the optional HPO search only (esm2_8M prot_encoder level), read by nothing in the default document.",
+   "contentUrl": "data/embeddings/esm2_8m_targets.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "5bf5592bdfad7995d879124c6e44efa323d2d0e770a02cae23116389cef09ae0"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "esm2_35m_targets.npy",
+   "name": "esm2_35m_targets.npy",
+   "description": "ESM-2 35M mean-pooled target embeddings (173 targets x 480 dims, float32); input of the optional HPO search only (esm2_35M prot_encoder level), read by nothing in the default document.",
+   "contentUrl": "data/embeddings/esm2_35m_targets.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "0de8222fb5089cf751015138daa6c510063c54eb504c9bb207260af472696e76"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "esm2_150m_targets.npy",
+   "name": "esm2_150m_targets.npy",
+   "description": "ESM-2 150M mean-pooled target embeddings (173 targets x 640 dims, float32); input of the optional HPO search only (esm2_150M prot_encoder level), read by nothing in the default document.",
+   "contentUrl": "data/embeddings/esm2_150m_targets.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "691c1e262fce5e0ae45e7b8db3abfeb736d9d6320fad901a66e37f6714f2bfb7"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "esm2_3b_targets.npy",
+   "name": "esm2_3b_targets.npy",
+   "description": "ESM-2 3B mean-pooled target embeddings (173 targets x 2560 dims, float32); input of the optional HPO search only (esm2_3B prot_encoder level), read by nothing in the default document.",
+   "contentUrl": "data/embeddings/esm2_3b_targets.npy",
+   "encodingFormat": "application/x-npy",
+   "sha256": "9d4a09834cb7348fa4aea0e27886ebd02f71c3c0401e62ac1780d18724ea82d2"
   }
  ],
  "recordSet": [

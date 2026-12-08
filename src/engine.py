@@ -14,10 +14,16 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score, average_precision_score
 from src.cohort import meta, train_mask, usable_mask
 from src.features import compute_transfer_rate, select_stratified
+from src.data_utils import MORGAN_BITS, MORGAN_RADIUS
 
+# reference random-forest geometry, declared once and imported by every arm.
+N_ESTIMATORS = 200
+MIN_SAMPLES_LEAF = 3
+CLASS_WEIGHT = 'balanced'
 # parallelism is over folds; each forest is single-threaded
 NJOBS = int(os.environ.get('PB_NJOBS', 24))
-RF = dict(n_estimators=200, min_samples_leaf=3, class_weight='balanced', n_jobs=1)
+RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
+          class_weight=CLASS_WEIGHT, n_jobs=1)
 XGB = dict(n_estimators=300, max_depth=6, n_jobs=1, tree_method='hist',
            eval_metric='logloss')
 # k nearest neighbours for the Tanimoto reference baseline; 5 is the legacy baseline's setting
@@ -57,7 +63,7 @@ def versions():
     return dict(git_commit=git_commit(), python=sys.version.split()[0],
                 numpy=numpy.__version__, sklearn=sklearn.__version__)
 
-def provenance(bits=2048, radius=2, spec=None):
+def provenance(bits=MORGAN_BITS, radius=MORGAN_RADIUS, spec=None):
     # recorded per artefact beside the seeds
     sp = spec or {}
     name = sp.get('model', 'rf')
@@ -197,7 +203,7 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
               and not spec.get('k', 0)
               and not any(spec.get(f) for f in ('warhead', 'admet', 'chemberta', 'esm')))
     t0, per_seed, preds, drops = time.time(), {}, {}, {}
-    rep_surv, rep_drop = {}, {}
+    rep_drop = {}
     with tempfile.TemporaryDirectory() as td, \
             parallel_config(backend='loky', inner_max_num_threads=1):
         Xas = _shared(Xa, td, 'Xa')
@@ -214,8 +220,7 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
                 auroc, ap, n, p, reps = r
                 d[nm] = dict(auroc=auroc, ap=ap, n=n)
                 if reps is not None:
-                    surv, drp = reps
-                    rep_surv.setdefault(str(s), {})[nm] = surv
+                    _, drp = reps
                     if drp: rep_drop.setdefault(str(s), {})[nm] = drp
                 if store and p is not None:
                     preds.setdefault(str(s), {})[nm] = dict(
@@ -240,10 +245,9 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
                n_folds_prefiltered=len(prefiltered), folds_prefiltered=prefiltered,
                per_seed_macro={str(s): round(m, 4) for s, m in zip(seeds, mac)},
                per_target={t: round(float(v), 4) for t, v in zip(tg, pt)},
-               elapsed_min=round((time.time() - t0) / 60, 1), _meta={**meta(c, seeds, split=split, n_folds=len(items), exclusions=ex, cohort_name=cohort_name), **provenance(spec.get('nbits', 2048), spec.get('radius', 2), spec)})
-    if spec.get('k'):  # few-shot: report surviving and dropped repetitions per target and seed
+               elapsed_min=round((time.time() - t0) / 60, 1), _meta={**meta(c, seeds, split=split, n_folds=len(items), exclusions=ex, cohort_name=cohort_name), **provenance(spec.get('nbits', MORGAN_BITS), spec.get('radius', MORGAN_RADIUS), spec)})
+    if spec.get('k'):  # few-shot: report the requested and dropped repetitions per seed
         res['reps_requested'] = spec.get('reps', 5)
-        res['reps_surviving'] = {str(s): rep_surv.get(str(s), {}) for s in seeds}
         res['n_reps_dropped'] = {str(s): sum(rep_drop.get(str(s), {}).values()) for s in seeds}
         res['reps_dropped'] = {str(s): rep_drop[str(s)] for s in seeds if rep_drop.get(str(s))}
     if out:

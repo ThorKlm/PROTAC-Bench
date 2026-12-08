@@ -5,8 +5,12 @@ import pandas as pd
 from rdkit import Chem
 from rdkit.Chem import AllChem
 
+# Morgan fingerprint geometry, declared once and imported by every arm.
+MORGAN_BITS = 2048
+MORGAN_RADIUS = 2
 
-def compute_morgan(smiles_list, radius=2, nbits=2048):
+
+def compute_morgan(smiles_list, radius=MORGAN_RADIUS, nbits=MORGAN_BITS):
     """Morgan fingerprints for a list of SMILES, shape (n, nbits). A SMILES
     rdkit cannot parse is an error: a zero vector would enter every arm as a
     valid molecule."""

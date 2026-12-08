@@ -15,6 +15,9 @@ R, L = 'results', []
 # the running seed list is enforced across every rendered artefact; the first
 # artefact's commit is the reference against which later ones are compared
 PROV = {'expect_seeds': None, 'base_commit': None, 'noted': set()}
+# fold files the released corpus can rebuild; ensure_folds regenerates and names them, everything else stops by name when absent
+REBUILDABLE_FOLDS = ('data/loto_primary_folds.json', 'data/lofo_folds.json')
+REGEN = []  # fold files this run regenerated, named in the document by block_provenance
 def w(s=''): L.append(s)
 def head(num, d): w(); w(f'*** {num}: {d} ***')  # explicit block number; experiment 3 is the baseline panel, its search half under --hpo
 
@@ -124,6 +127,28 @@ def prefiltered(d):
     else:
         w('folds_prefiltered absent: not recorded by this artefact, which pre-dates '
           'the field; rerun the arm to record it')
+
+def dropped(d):
+    """Render the identities of folds the engine dropped, per seed (a drop is counted
+    and reported); silent when the arm dropped no fold."""
+    fd = d.get('folds_dropped')
+    if fd:
+        total = sum(len(v) for v in fd.values())
+        w(f'folds_dropped n {total} ' + ' '.join(
+            f'{s}:{",".join(ids)}' for s, ids in sorted(fd.items(), key=lambda kv: int(kv[0]))))
+
+def reps(tag, d):
+    """Render the few-shot repetition accounting: requested, dropped-per-seed, and the
+    dropped-repetition identities per seed (a drop is counted and reported)."""
+    if 'reps_requested' not in d:
+        return
+    w(f'{tag} reps_requested {d["reps_requested"]} n_reps_dropped '
+      + ','.join(f'{s}={n}' for s, n in d["n_reps_dropped"].items()))
+    rd = d.get('reps_dropped')
+    if rd:
+        w(f'{tag} reps_dropped ' + ' '.join(
+            f'{s}:{",".join(f"{t}={cnt}" for t, cnt in m.items())}'
+            for s, m in sorted(rd.items(), key=lambda kv: int(kv[0]))))
 
 BASE, PARAMS = {}, ('cohort', 'min_n', 'min_rate', 'max_rate',
                    'constituent_excluded', 'smiles_dedup', 'model', 'model_params', 'morgan_bits',
@@ -284,9 +309,9 @@ def block_protocol_ladder():
 # core experiment 3 (first half): the baseline panel
 
 def _equivalence():
-    # absence claim as an interval-based equivalence verdict against a declared sesoi
+    # the interval-based equivalence verdict of a declared rule against a declared sesoi
     d = g(f'{R}/equivalence.json')
-    w(f'equivalence sesoi {d["sesoi"]} reason {d["sesoi_reason"]}')
+    w(f'equivalence sesoi {d["sesoi"]}')
     w(f'equivalence rule {d["rule"]}')
     w(f'equivalence cite {d["citation"]}')
     res = d.get('resolution')
@@ -300,6 +325,17 @@ def _equivalence():
           f'median_half_width {v(res["median_half_width"])} '
           f'median_n_targets {res["median_n_targets"]} '
           f'median_targets_needed {res["median_targets_needed"]} formula {res["formula"]}')
+    pe = d.get('powered_equivalence')
+    if pe is None:
+        w('equivalence powered_equivalence absent: this artefact predates the powered '
+          'equivalence sample size; rerun experiments/contrasts.py to record it')
+    elif pe.get('absent'):
+        w(f'equivalence powered_equivalence absent: {pe["absent"]}')
+    else:
+        w(f'equivalence powered_equivalence {pe["name"]} '
+          f'median_targets_needed {pe["median_targets_needed"]} alpha {pe["alpha"]} '
+          f'power {pe["power"]} formula {pe["formula"]} assumptions {pe["assumptions"]} '
+          f'cite {pe["citation"]}')
     for r in d['comparisons']:
         if r.get('absent'):
             w(f'equivalence {r["comparison"]} absent: {r["absent"]}'); continue
@@ -324,12 +360,13 @@ def block_architecture_panel():
             parts = [f'{nm} cohort {m.get("cohort_name", cn)}', f'model {disp(label)}',
                      f'macro {v(d["macro_auroc"])}']
             for k, lbl in (('target_se', 'target_se'), ('mean_ap', 'ap'),
-                           ('seed_sd', 'across_seed_sd')):
+                           ('ap_seed_sd', 'ap_across_seed_sd'), ('seed_sd', 'across_seed_sd')):
                 if d.get(k) is not None: parts.append(f'{lbl} {v(d[k])}')
             if d.get('mean_ap') is not None:
                 parts.append(f'ap_baseline_prevalence {ap_baseline(cn)}')
             parts.append(f'folds {d.get("n_targets_paired")}')
             w(' '.join(parts))
+            dropped(d)
             if m.get('model_params'):
                 w('  ' + nm + ' ' + cn + ' model_params '
                   + ','.join(f'{a}={b}' for a, b in m['model_params'].items()))
@@ -347,6 +384,7 @@ def _factorial():
         w(f'cell_{cid} macro {v(d["macro_auroc"])} target_se {v(d["target_se"])} '
           f'ap {v(d["mean_ap"])} ap_baseline_prevalence {ap_baseline("primary")} '
           f'across_seed_sd {v(d["seed_sd"])}')
+        dropped(d)
     fct = g(f'{R}/contrasts.json')['factorial']
     for fac in 'MWAK':
         if fac in fct:
@@ -360,6 +398,7 @@ def _ladder_steps():
         d = g(f'{R}/{name}.json')
         w(f'ladder {name} {desc} macro {v(d["macro_auroc"])} '
           f'target_se {v(d["target_se"])} across_seed_sd {v(d["seed_sd"])}')
+        dropped(d)
         if ref is None:
             ref = name
         else:
@@ -378,6 +417,7 @@ def _fewshot():
           f'ap_baseline_prevalence {ap_baseline("primary")} '
           f'per_target_sd {v(d["per_target_sd"])} across_seed_sd {v(d["seed_sd"])} '
           f'reps {d["spec"].get("reps")}')
+        dropped(d); reps(f'k {k}', d)
     fs = g(f'{R}/contrasts.json')['fewshot']
     for k in (1, 3, 5, 10):
         c = fs['vs_k0'][str(k)]
@@ -394,6 +434,7 @@ def _fewshot():
           f'wilcoxon_p_vs_band {pv(c["wilcoxon_p_vs_band"])} n_paired {c["n_paired"]} '
           f'delta_vs_k0 {v(c["delta_vs_k0"])} '
           f'wilcoxon_p_vs_k0 {pv(c["wilcoxon_p_vs_k0"])}')
+        dropped(d); reps(f'k {k} random', d)
 
 def _multiplicity():
     # the declared family of paired contrasts, unadjusted and FDR-adjusted
@@ -428,18 +469,22 @@ def _calibration():
         w(f'{k} {v(a["mean"])} across_seed_sd {v(a["sample_sd"])}')
     for k in ('brier_raw', 'ece10_raw', 'ece10_temperature', 'ece10_platt'):
         w(f'{k}_per_seed ' + ','.join(f'{q}={v(ps[q][k])}' for q in ps))
-    # reliability curve: per-bin count (summed over seeds), mean prediction and observed rate
-    for i in range(len(ps[s0]['reliability_raw'])):
-        n_bin = sum(ps[s]['reliability_raw'][i]['n'] for s in ps)
-        mp = [ps[s]['reliability_raw'][i]['mean_p'] for s in ps
-              if ps[s]['reliability_raw'][i]['n']]
-        ob = [ps[s]['reliability_raw'][i]['obs'] for s in ps
-              if ps[s]['reliability_raw'][i]['n']]
-        if mp:
-            w(f'reliability_raw bin {i} n {n_bin} mean_p {v(float(np.mean(mp)))} '
-              f'obs {v(float(np.mean(ob)))}')
-        else:
-            w(f'reliability_raw bin {i} n {n_bin} mean_p absent obs absent (empty bin, no points)')
+    # reliability curves (raw and Platt-scaled): per-bin count summed over seeds, mean prediction and observed rate
+    def reliability_curve(key):
+        if key not in ps[s0]:
+            w(f'{key} absent: not recorded by this artefact; rerun experiments/calibration.py to record it')
+            return
+        for i in range(len(ps[s0][key])):
+            n_bin = sum(ps[s][key][i]['n'] for s in ps)
+            mp = [ps[s][key][i]['mean_p'] for s in ps if ps[s][key][i]['n']]
+            ob = [ps[s][key][i]['obs'] for s in ps if ps[s][key][i]['n']]
+            if mp:
+                w(f'{key} bin {i} n {n_bin} mean_p {v(float(np.mean(mp)))} '
+                  f'obs {v(float(np.mean(ob)))}')
+            else:
+                w(f'{key} bin {i} n {n_bin} mean_p absent obs absent (empty bin, no points)')
+    reliability_curve('reliability_raw')
+    reliability_curve('reliability_platt')
     ca = d['coverage_aggregate']
     for c in sorted(ca, key=float, reverse=True):
         r = ca[c]
@@ -509,6 +554,7 @@ def _splits():
               f'per_fold_sd {v(d["per_target_sd"])}')
         w(f'{nm}_per_seed_macro '
           + ','.join(f'{a}={v(b)}' for a, b in d['per_seed_macro'].items()))
+        dropped(d)
 
 def _temporal():
     d = g(f'{R}/temporal.json'); meta(d)
@@ -522,8 +568,6 @@ def _temporal():
     hw = 1.96 * se
     w(f'ci95 {v(macro - hw)},{v(macro + hw)} half_width {v(hw)} '
       f'(normal approx over {nev} evaluable test targets)')
-    w(f'difference_claim none supported: at target_se {v(se)} over {nev} evaluable '
-      f'targets the interval half-width {v(hw)} is too wide to place the arm against any reference')
     w('per_seed_macro ' + ','.join(f'{k}={v(x)}' for k, x in d['per_seed_macro'].items()))
 
 def _nonkinase():
@@ -598,6 +642,14 @@ def _hpo_trials():
     sc = d['search_cohort']
     w(f'search_cohort n_targets {sc["n_targets"]}')
     w('search_cohort targets ' + ','.join(sc['targets']))
+    sr = d.get('screening')
+    if sr:
+        w(f'screening active {sr["active"]} n_targets {sr["n_targets"]} '
+          f'full_cohort_n {sr["full_cohort_n"]} rule {sr["rule"]}')
+        w(f'screening stage_scale {sr["stage_scale"]}')
+    else:
+        w('screening absent: this study predates the screening-stage manifest field; '
+          'rerun the search to record it')
     w(f'n_trials {d["n_trials"]} auroc_mean {v(d["auroc_mean"])} '
       f'auroc_max {v(d["auroc_max"])} auroc_std {v(d["auroc_std"])}')
     w(f'best_auroc {v(d["best_auroc"])}')
@@ -635,13 +687,16 @@ def _hpo_fanova():
 def _hpo_validate():
     d = g(f'{R}/hpo_validate.json'); meta(d)
     w('studies ' + ','.join(d['studies']))
-    w(f'n_configs {d["n_configs"]}')
+    w(f'n_configs {d["n_configs"]} n_top {d.get("n_top")} ordering {d.get("ordering")}')
+    w(f'stage {d.get("stage")}')
+    w(f'n_targets_evaluated {d.get("n_targets_evaluated")} n_seeds {d.get("n_seeds")}')
     for c in d['configs']:
         w(f'rank {c["rank"]} hpo_seed {c["hpo_seed"]} trial {c["trial_number"]} '
           f'head {c["head_type"]} search_objective {v(c["search_objective"])} '
           f'macro_auroc {v(c["macro_auroc"])} target_se {v(c["target_se"])} '
           f'mean_ap {v(c["mean_ap"])} ap_baseline_prevalence {ap_baseline("primary")} '
           f'across_seed_sd {v(c["seed_sd"])} '
+          f'n_targets_evaluated {c.get("n_targets_evaluated")} n_seeds {c.get("n_seeds")} '
           f'n_targets {c["n_targets_paired"]}')
         w(f'rank {c["rank"]} params ' + ','.join(f'{k}={x}' for k, x in c['params'].items()))
         w(f'rank {c["rank"]} per_seed_macro '
@@ -650,12 +705,14 @@ def _hpo_validate():
 def block_hpo():
     head('3', 'hyperparameter search and selection bias: the trial population, the '
          'variance attribution, and the multi-seed validation of the top configurations')
+    # the two stages: the screening search is single-seed on a recorded subset and not on the suite reference scale; validation over 61 targets at the ten canonical seeds is
+    w('stages screening: single-seed, recorded-subset search, not on the suite reference '
+      'scale; validation: top configurations over the full 61-target cohort at the ten '
+      'canonical seeds, the comparable reference-scale stage')
     _hpo_trials(); _hpo_fanova(); _hpo_validate()
-    # the search absence claim is absence of evidence, not an equivalence verdict
-    w('search_absence_claim no improvement detected (absence of evidence, Altman & '
-      'Bland BMJ 1995 doi:10.1136/bmj.311.7003.485); a target-clustered equivalence '
-      'verdict is absent: the search objective is single-seed, selection-biased and '
-      'scored on 61 targets, so an interval-based equivalence test is not computed')
+    # a target-clustered equivalence verdict is a recorded absence with its reason
+    w('equivalence_verdict absent: the search objective is single-seed, selection-biased '
+      'and scored on 61 targets, so an interval-based equivalence test is not computed')
 
 
 def block_provenance():
@@ -681,6 +738,9 @@ def block_provenance():
     else:
         w('run_hardware absent: the core artefacts record library versions and per-arm '
           'wall time but no host/GPU identifier')
+    for p in REGEN:  # a rebuildable fold file regenerated this run, verified against its recorded sha256
+        w(f'regenerated {os.path.basename(p)}: rebuilt from the released corpus and '
+          f'verified against its recorded croissant sha256')
 
 # five contiguous core blocks; experiment three's search half renders under --hpo
 DEFAULT_BLOCKS = [block_resource, block_protocol_ladder, block_architecture_panel,
@@ -717,29 +777,37 @@ def _first_diff(a, b, prefix=''):
     return None if a == b else prefix.rstrip('.')
 
 def verify_deposited():
-    """Verify every deposited file against the sha256 recorded in
-    data/croissant.json at the point the suite first reads data, failing by name
-    on a mismatch so a corrupted or swapped deposit is never used silently."""
+    """Verify every deposited file recorded in data/croissant.json when the suite
+    first reads data. A file that is absent stops the run by name, so a removed
+    deposit is never used silently, unless it is a rebuildable fold file, which
+    ensure_folds regenerates and names. A present file whose sha256 no longer
+    matches its recorded value stops the run by name."""
     import hashlib
     recorded = {o['contentUrl']: o.get('sha256')
                 for o in (json.load(open('data/croissant.json')).get('distribution') or [])}
     for path, want in recorded.items():
-        if not (want and os.path.exists(path)):
-            continue  # an absent file is handled by its builder/loader, not here
-        got = hashlib.sha256(open(path, 'rb').read()).hexdigest()
-        if got != want:
-            raise SystemExit(f'{path}: sha256 {got} does not match the value '
-                             f'recorded in data/croissant.json ({want}); the '
-                             f'deposited file has changed')
+        if path in REBUILDABLE_FOLDS:
+            continue  # regenerated and hash-checked by ensure_folds
+        if not os.path.exists(path):
+            raise SystemExit(f'{path} is absent: this deposited input cannot be rebuilt '
+                             f'from the release and must be restored; the run stops rather '
+                             f'than proceed without it')
+        if want:
+            got = hashlib.sha256(open(path, 'rb').read()).hexdigest()
+            if got != want:
+                raise SystemExit(f'{path}: sha256 {got} does not match the value '
+                                 f'recorded in data/croissant.json ({want}); the '
+                                 f'deposited file has changed')
 
 def ensure_folds():
-    """The LOTO and LOFO fold files are rebuilt from the corpus and checked here:
-    each is built fresh under a temporary directory and compared to the deposited
-    copy, so a stale deposited input fails by name instead of being used silently.
-    The cross-publication and temporal fold files need data/master_df.csv, which is
-    not in the public release, so they cannot be rebuilt and are not checked. Each
-    rebuildable file is also checked against its recorded croissant sha256, so a
-    regeneration cannot desynchronise the metadata without failing here."""
+    """The LOTO and LOFO fold files the released corpus can rebuild are handled here:
+    each is built fresh under a temporary directory. When the deposited copy is absent
+    it is regenerated and named in the document (block_provenance); when present it is
+    compared to the fresh rebuild and a stale copy fails by name. Either way the file
+    is checked against its recorded croissant sha256, failing by name on a difference,
+    so a regeneration cannot desynchronise the metadata. The cross-publication and
+    temporal fold files need the unreleased data/master_df.csv and so cannot be rebuilt;
+    their absence and hash are enforced by verify_deposited, which stops by name."""
     import hashlib, tempfile, shutil
     import pandas as pd
     from pathlib import Path
@@ -757,6 +825,7 @@ def ensure_folds():
             if not os.path.exists(path):
                 print('generating', path, file=sys.stderr)
                 shutil.copyfile(tmp, path)
+                REGEN.append(path)  # named in the document by block_provenance
             else:
                 have, want = json.load(open(path)), json.load(open(tmp))
                 if have != want:
@@ -770,18 +839,6 @@ def ensure_folds():
                     f'{path}: sha256 {digest} does not match the value recorded in '
                     f'data/croissant.json ({recorded.get(path)}); recompute the '
                     f'croissant sha256 after regenerating the file')
-
-def ensure_embeddings():
-    """The embedding matrices are deposited with the corpus; rebuild any that is
-    absent from the corpus and the released sequences, so the representation arms
-    never raise on a clone."""
-    need = [f for f in ('data/embeddings/chemberta_rows.npy',
-                        'data/embeddings/esm2_650m_targets.npy',
-                        'data/embeddings/target_ids.npy') if not os.path.exists(f)]
-    if not need: return
-    print('building embeddings', ', '.join(need), file=sys.stderr)
-    subprocess.run([sys.executable, 'experiments/build_embeddings.py'],
-                   check=True, env=_env())
 
 def run_pass(outs, argv, label, resume):
     """Run an experiment script as a subprocess. Recomputes by default; under
@@ -972,7 +1029,6 @@ if __name__ == '__main__':
         else:
             verify_deposited()
             ensure_folds()
-            ensure_embeddings()
             run_core(seeds, a.resume, only=a.only)
             cuda_ok = cuda_available()  # a CPU-only host records the graph blocks as absent and continues
             if cuda_ok:

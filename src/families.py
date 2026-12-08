@@ -44,3 +44,7 @@ FAMILY_MAP['P36969'] = 'GPX4'
 FAMILY_MAP['Q92918'] = 'HCFC1'
 FAMILY_MAP['Q93009'] = 'DUB'
 FAMILY_MAP['O75530'] = 'PRC2'
+
+# kinase and bromodomain accession sets, derived once from FAMILY_MAP and imported everywhere.
+KINASE_TARGETS = frozenset(t for t, f in FAMILY_MAP.items() if f == 'Kinase')
+BROMO_TARGETS = frozenset(t for t, f in FAMILY_MAP.items() if f == 'Bromodomain')

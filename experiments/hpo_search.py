@@ -13,13 +13,19 @@ carry both classes), at the single model seed ``hpo_seed * 1000 + trial.number``
 This single-seed point estimate is not on the ten-seed scale of an engine arm;
 objective_comparability() lists how it still differs and is stored per study.
 
-The declared budget is two studies of one thousand trials each, the study seeds
-taken from src.seeds.STUDY; the random-startup count N_RANDOM is a single value
-the analysis also reads from here. The reachable space a run actually explored,
-and the budget, are recorded as study metadata by search_space_manifest(); levels
-whose inputs are absent are inactive by construction, never sampled, and listed
-there with the reason and the input they need. A rerun writes its studies under
-data/hpo_rerun/, never data/hpo/.
+This is the screening stage, run as an affordable two studies of N_TRIALS trials
+each (N_RANDOM of them random), the study seeds taken from src.seeds.STUDY; the
+budget N_TRIALS/N_RANDOM is declared once here and the analysis reads it from here. --screening-targets scores each trial on a deterministic,
+recorded subset of the primary cohort (screening_cohort) so the stage is cheap;
+with the flag absent the objective stays on the full primary cohort. A screening
+objective is not on the scale of the suite's ten-seed reference value; the
+comparable stage is experiments/hpo_validate.py, which re-evaluates the top
+configurations over the full 61-target cohort at the full canonical seed list. The
+reachable space a run actually explored, the screening subset and the budget are
+recorded as study metadata by search_space_manifest(); levels whose inputs are
+absent are inactive by construction, never sampled, and listed there with the
+reason and the input they need. A rerun writes its studies under data/hpo_rerun/,
+never data/hpo/.
 
 Running a fresh search needs a CUDA device and the cached embedding matrices under
 data/embeddings/. It is launched through the suite's single entry point,
@@ -38,7 +44,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
 from sklearn.preprocessing import StandardScaler
 
-from src.seeds import STUDY
+from src.seeds import STUDY, CANONICAL
 from src.cohort import load, train_mask, usable_mask
 from src.data_utils import compute_morgan, load_admet
 from src.features import compute_transfer_rate
@@ -47,8 +53,9 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 EMB_DIR = 'data/embeddings'
 NJOBS = int(os.environ.get('PB_NJOBS', 24))  # worker count, as src/engine.py
-# random-startup trials per study; the single source the analysis also reads from
-N_RANDOM = 750
+# the trial budget per study, declared once here; the CLI default, the manifest and the analysis all read it
+N_TRIALS = 200
+N_RANDOM = 150  # random-startup trials per study
 
 # encoder -> embedding matrix file. Molecule matrices are one row per corpus row;
 # protein matrices are one row per target, keyed by target_ids.npy.
@@ -676,7 +683,38 @@ def _determinism():
     ]
 
 
-def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random, study_seeds):
+SCREENING_RULE = ('a uniform sample without replacement of the requested size from '
+                  'the sorted primary cohort under RandomState(CANONICAL[0]), the '
+                  'canonical seed')
+
+
+def screening_cohort(cohort, n):
+    """Deterministic screening subset of the primary cohort; returns the ranked ids."""
+    if n > len(cohort):
+        raise ValueError(f'--screening-targets {n} exceeds the primary cohort of {len(cohort)}')
+    pool = sorted(cohort)
+    idx = np.random.RandomState(CANONICAL[0]).choice(len(pool), size=n, replace=False)
+    return [pool[i] for i in idx]
+
+
+def screening_manifest(cohort, full_cohort, n_screening):
+    """Record the screening subset: the rule, the count and the ranked identifiers,
+    and which objective scale each stage carries."""
+    active = bool(n_screening)
+    return dict(
+        active=active, n_targets=len(cohort), full_cohort_n=len(full_cohort),
+        rule=SCREENING_RULE if active else 'full primary cohort; no screening subset',
+        canonical_seed=CANONICAL[0],
+        selected_targets=list(cohort) if active else None,
+        stage_scale=('screening objective is not on the suite reference scale '
+                     '(single-seed, selection-biased LOTO AUROC over the screening '
+                     'subset); the validation stage (experiments/hpo_validate.py, the '
+                     'top configurations over the full 61-target cohort at the ten '
+                     'canonical seeds) is the comparable scale'))
+
+
+def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random, study_seeds,
+                          screening=None):
     """The reachable space a run would explore: every dimension, its levels, which
     are active, which inactive and why, each level's conditionality, and the budget.
     Recorded as study metadata so a reader reconstructs the space without the code."""
@@ -751,7 +789,12 @@ def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random, study
     ]
     return dict(trial_budget=dict(n_studies=len(study_seeds),
                                   study_seeds=list(study_seeds),
-                                  n_trials=int(n_trials), n_random=int(n_random)),
+                                  n_trials=int(n_trials), n_random=int(n_random),
+                                  n_screening_targets=(screening or {}).get('n_targets'),
+                                  per_trial_cost=dict(absent=True, reason='measured per '
+                                      'trial from optuna datetime_start/datetime_complete, '
+                                      'not a single pre-set value; see run_record.per_trial_wall_time')),
+                screening=screening,
                 dimensions=dims, determinism=_determinism(),
                 out_of_scope=[dict(
                     axis='ligand_encoder', architectures=['gin', 'mpnn'],
@@ -1036,10 +1079,14 @@ def run_search(args):
     from optuna.samplers import TPESampler, PartialFixedSampler
     from optuna.pruners import MedianPruner
     c, df, y, targets = load_corpus()
-    cohort = c['cohort']  # the primary cohort the objective is scored on
+    full_cohort = c['cohort']  # the primary cohort the objective is scored on
+    # screening scores on a recorded subset; the flag absent keeps the full cohort
+    cohort = screening_cohort(full_cohort, args.screening_targets) if args.screening_targets else full_cohort
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
     space = search_space_manifest(df, args.enable_encoder_finetune, args.n_trials,
-                                  args.n_random, STUDY)
+                                  args.n_random, STUDY,
+                                  screening=screening_manifest(cohort, full_cohort,
+                                                               args.screening_targets))
     heads = active_levels(space, 'head_type')  # exploitation parity is across these
     quota = _head_quota(max(0, args.n_trials - args.n_random), heads)
     out_dir = args.storage_dir
@@ -1081,8 +1128,10 @@ def add_search_args(ap):
     """Register the search flags on a parser; shared with reproduce.py --hpo-search
     so the suite keeps a single entry point. The study seeds are src.seeds.STUDY,
     not a flag."""
-    ap.add_argument('--n-trials', type=int, default=1000)
+    ap.add_argument('--n-trials', type=int, default=N_TRIALS)
     ap.add_argument('--n-random', type=int, default=N_RANDOM)
+    # screening targets: 0 keeps the full primary cohort (the default objective)
+    ap.add_argument('--screening-targets', type=int, default=0)
     # folds a trial completes before the exploitation-phase median pruner may prune it
     ap.add_argument('--prune-warmup', type=int, default=10)
     ap.add_argument('--storage-dir', default=RERUN_DIR)

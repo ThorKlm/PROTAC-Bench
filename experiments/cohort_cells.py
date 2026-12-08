@@ -13,8 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if __name__ != '__main__':
     raise ImportError('this module runs top-level work on import; run as a script')
 from src.seeds import CANONICAL
-from src.engine import versions
-from src.data_utils import compute_morgan
+from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
+from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS
 RDLogger.DisableLog('rdApp.*')
 SEEDS = CANONICAL
 NJOBS = 24
@@ -41,8 +41,8 @@ def one(t, s, dedup, excl):
     if dedup:
         tr = tr & ~np.isin(smi, smi[te])
     if len(np.unique(y[tr])) < 2: return None
-    clf = RandomForestClassifier(n_estimators=200, min_samples_leaf=3,
-                                 class_weight='balanced', random_state=s, n_jobs=1)
+    clf = RandomForestClassifier(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
+                                 class_weight=CLASS_WEIGHT, random_state=s, n_jobs=1)
     clf.fit(X[tr], y[tr])
     return (s, t, float(roc_auc_score(y[te], clf.predict_proba(X[te])[:, 1])),
             int(tr.sum()))
@@ -84,7 +84,8 @@ for name, spec in CELLS:
     print(f'{name:18s} macro={o["macro"]:.4f} seed_sd={o["seed_sd"]:.4f} '
           f'pt_sd={o["per_target_sd"]:.4f} tgt_se={o["target_se"]:.4f} '
           f'n={o["n_targets"]} [{(time.time()-t0)/60:.1f} min]', flush=True)
-    out['_meta'] = dict(seeds=SEEDS, morgan_bits=2048, radius=2, trees=200,
-                        min_samples_leaf=3, class_weight='balanced',
+    out['_meta'] = dict(seeds=SEEDS, morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
+                        trees=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
+                        class_weight=CLASS_WEIGHT,
                         elapsed_min=round((time.time() - t0) / 60, 1), **versions())
     json.dump(out, open(OUT, 'w'), indent=2)

@@ -17,11 +17,11 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
 from src.seeds import CANONICAL
 from src.data_utils import compute_morgan
-from src.engine import versions
+from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
 
 ARMS = ('random', 'cross_publication', 'loto')
-RF = dict(n_estimators=200, min_samples_leaf=3, max_features='sqrt',
-          class_weight='balanced', n_jobs=6)
+RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF, max_features='sqrt',
+          class_weight=CLASS_WEIGHT, n_jobs=6)
 FOLD_FILE = 'data/cross_lab_folds.json'
 OUT = 'results/cross_publication.json'
 N_BOOTSTRAP = 5000
