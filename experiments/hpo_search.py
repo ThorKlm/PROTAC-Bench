@@ -54,8 +54,8 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 EMB_DIR = 'data/embeddings'
 NJOBS = int(os.environ.get('PB_NJOBS', 24))  # worker count, as src/engine.py
 # the trial budget per study, declared once here; the CLI default, the manifest and the analysis all read it
-N_TRIALS = 200
-N_RANDOM = 150  # random-startup trials per study
+N_TRIALS = 1000
+N_RANDOM = 750  # random-startup trials per study
 
 # encoder -> embedding matrix file. Molecule matrices are one row per corpus row;
 # protein matrices are one row per target, keyed by target_ids.npy.
@@ -293,23 +293,21 @@ _MOL_LEVELS = ('morgan_1024_r2', 'morgan_2048_r2', 'maccs_167',
                'chemberta', 'molformer', 'rdkit_200')
 
 
-def _mol_levels():
-    """mol_encoder levels; the two learned-embedding levels need their matrix, so a
-    level stays in the sampler domain only when it runs (same check as the manifest)."""
-    return [m for m in _MOL_LEVELS
-            if m not in MOL_FILE or os.path.exists(f'{EMB_DIR}/{MOL_FILE[m]}')]
+# the searched level lists, declared once and never derived from which files exist;
+# verify_level_inputs() fails by name at startup if a declared level's matrix is absent
+_PROT_LEVELS = ('none',) + tuple(PROT_FILE)
+_STRUCTURE_LEVELS = ('none',)  # structural matrices are absent from the release, so only 'none' is searched
 
 
-def _prot_levels():
-    """prot_encoder levels whose matrix exists; the unbuildable levels are never in
-    the sampler domain. Matches the manifest's active prot_encoder set by the same
-    os.path.exists check, so sampler domain and manifest cannot diverge."""
-    return ['none'] + [k for k in PROT_FILE if os.path.exists(f'{EMB_DIR}/{PROT_FILE[k]}')]
-
-
-def _structure_levels():
-    """structure_block levels whose matrix exists; 'none' is always available."""
-    return ['none'] + [b for b, p in STRUCTURE_FILE.items() if os.path.exists(p)]
+def verify_level_inputs():
+    """Fail by file and level name if any declared searched level's matrix is absent."""
+    missing = [(m, f'{EMB_DIR}/{MOL_FILE[m]}') for m in _MOL_LEVELS
+               if m in MOL_FILE and not os.path.exists(f'{EMB_DIR}/{MOL_FILE[m]}')]
+    missing += [(p, f'{EMB_DIR}/{PROT_FILE[p]}') for p in _PROT_LEVELS
+                if p in PROT_FILE and not os.path.exists(f'{EMB_DIR}/{PROT_FILE[p]}')]
+    if missing:
+        raise FileNotFoundError('declared search levels are missing their matrices: '
+                                + '; '.join(f'{lvl} needs {path}' for lvl, path in missing))
 
 
 def _structure_matrix(block, n_rows):
@@ -340,7 +338,7 @@ def build_features(trial, df, defer_normalize=False):
     targets = df['target_uniprot'].astype(str).values
     n = len(df)
 
-    mol_enc = trial.suggest_categorical('mol_encoder', _mol_levels())
+    mol_enc = trial.suggest_categorical('mol_encoder', list(_MOL_LEVELS))
     if mol_enc == 'morgan_1024_r2':
         X_mol = _morgan(smiles, 1024)
     elif mol_enc == 'morgan_2048_r2':
@@ -366,7 +364,7 @@ def build_features(trial, df, defer_normalize=False):
         else:
             X_mol = np.hstack([X_mol, frag])
 
-    prot_enc = trial.suggest_categorical('prot_encoder', _prot_levels())
+    prot_enc = trial.suggest_categorical('prot_encoder', list(_PROT_LEVELS))
     X_prot = None if prot_enc == 'none' else _prot_matrix(PROT_FILE[prot_enc], targets)
 
     aux = []
@@ -382,8 +380,8 @@ def build_features(trial, df, defer_normalize=False):
     use_wt = trial.suggest_categorical('warhead_transfer', [True, False])
     X_aux = np.hstack(aux) if aux else None
 
-    # structural features; pocket/ternary are inactive until their matrix exists
-    structure_block = trial.suggest_categorical('structure_block', _structure_levels())
+    # structural features; pocket/ternary are outside the declared searched space (absent from the release)
+    structure_block = trial.suggest_categorical('structure_block', list(_STRUCTURE_LEVELS))
     X_struct = None if structure_block == 'none' else _structure_matrix(structure_block, n)
 
     parts = [X_mol]
@@ -488,10 +486,8 @@ class ScalarDotGateFusion(torch.nn.Module):
 FUSION_MODULE = {'two_tower_late': TwoTowerLate, 'gated_fusion': GatedFusion,
                  'scalar_dot_gate': ScalarDotGateFusion}
 
-
-def _fusion_levels(dims):
-    """Fusion levels for a trial; the two-tower levels need a target block."""
-    return ['early_concat'] + (list(FUSION_MODULE) if dims.get('prot', 0) > 0 else [])
+# the fixed fusion level set, suggested only in trials that have a target tower to fuse
+_FUSION_LEVELS = ('early_concat',) + tuple(FUSION_MODULE)
 
 
 def _train_torch(model, forward_tr, forward_te, y_train, trial_seed, device, lr,
@@ -552,8 +548,9 @@ def _fusion_predict(fusion, X_train, X_test, dims, y_train, trial_seed, device,
                         batch_size=batch_size)
 
 
-def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device):
-    """Build the trial's head, train it, and return test-set probabilities."""
+def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device, n_workers=NJOBS):
+    """Build the trial's head, train it, and return test-set probabilities. n_workers
+    is the forest/boosting worker count, divided down under trial-level concurrency."""
     head = trial.suggest_categorical('head_type', ['rf', 'xgboost', 'mlp', 'attention'])
 
     if head == 'rf':
@@ -563,7 +560,7 @@ def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device)
         min_leaf = trial.suggest_int('rf_min_samples_leaf', 2, 10)
         rf = RandomForestClassifier(
             n_estimators=n_est, max_depth=max_depth, min_samples_leaf=min_leaf,
-            class_weight='balanced', random_state=trial_seed, n_jobs=NJOBS)
+            class_weight='balanced', random_state=trial_seed, n_jobs=n_workers)
         rf.fit(X_train, y_train)
         prob = rf.predict_proba(X_test)
         return prob[:, 1] if rf.classes_[1] == 1 else 1 - prob[:, 0]
@@ -586,12 +583,14 @@ def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device)
             subsample=subsample, colsample_bytree=colsample,
             min_child_weight=min_child_weight, reg_alpha=reg_alpha,
             reg_lambda=reg_lambda, scale_pos_weight=spw, eval_metric='logloss',
-            n_jobs=NJOBS, verbosity=0, random_state=trial_seed)
+            n_jobs=n_workers, verbosity=0, random_state=trial_seed)
         clf.fit(X_train, y_train)
         return clf.predict_proba(X_test)[:, 1]
 
     if head == 'mlp':
-        fusion = trial.suggest_categorical('fusion', _fusion_levels(dims))
+        # fuse only where there is a target tower; single-tower trials omit the axis
+        fusion = (trial.suggest_categorical('fusion', list(_FUSION_LEVELS))
+                  if dims['prot'] > 0 else 'early_concat')
         hidden = trial.suggest_categorical('mlp_hidden', [64, 128, 256])
         dropout = trial.suggest_float('mlp_dropout', 0.0, 0.5)
         lr = trial.suggest_float('mlp_lr', 1e-4, 1e-2, log=True)
@@ -724,20 +723,11 @@ def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random, study
     enc_input = 'encoder checkpoint as named in build_embeddings.py (ChemBERTa/MoLFormer, ESM-2)'
     dims = [
         dict(name='mol_encoder', conditional=False, levels=[
-            _lvl('morgan_1024_r2'), _lvl('morgan_2048_r2'), _lvl('maccs_167'),
-            _lvl('rdkit_200'),
-            _lvl('chemberta', os.path.exists(f'{EMB_DIR}/{MOL_FILE["chemberta"]}'),
-                 requires_input=f'{EMB_DIR}/{MOL_FILE["chemberta"]}',
-                 reason=None if os.path.exists(f'{EMB_DIR}/{MOL_FILE["chemberta"]}') else 'matrix absent'),
-            _lvl('molformer', os.path.exists(f'{EMB_DIR}/{MOL_FILE["molformer"]}'),
-                 requires_input=f'{EMB_DIR}/{MOL_FILE["molformer"]}',
-                 reason=None if os.path.exists(f'{EMB_DIR}/{MOL_FILE["molformer"]}') else 'matrix absent')]),
-        dict(name='prot_encoder', conditional=False, levels=(
-            [_lvl('none')]
-            + [_lvl(k, os.path.exists(f'{EMB_DIR}/{PROT_FILE[k]}'),
-                    requires_input=f'{EMB_DIR}/{PROT_FILE[k]}',
-                    reason=None if os.path.exists(f'{EMB_DIR}/{PROT_FILE[k]}') else 'matrix absent')
-               for k in PROT_FILE])),
+            _lvl(m, requires_input=(f'{EMB_DIR}/{MOL_FILE[m]}' if m in MOL_FILE else None))
+            for m in _MOL_LEVELS]),
+        dict(name='prot_encoder', conditional=False, levels=[
+            _lvl(p, requires_input=(f'{EMB_DIR}/{PROT_FILE[p]}' if p in PROT_FILE else None))
+            for p in _PROT_LEVELS]),
         dict(name='fragment_mode', conditional=False, levels=[
             _lvl('none'), _lvl('warhead_only'), _lvl('e3_only'), _lvl('linker_only'),
             _lvl('all_fragments')]),
@@ -773,8 +763,8 @@ def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random, study
                  reason=None if has_dc50 else 'dc50_nm is entirely null')]),
         dict(name='structure_block', conditional=False, levels=[
             _lvl('none')] + [
-            _lvl(b, os.path.exists(STRUCTURE_FILE[b]), requires_input=STRUCTURE_FILE[b],
-                 reason=None if os.path.exists(STRUCTURE_FILE[b]) else 'structural feature matrix absent')
+            _lvl(b, active=False, requires_input=STRUCTURE_FILE[b],
+                 reason='structural feature matrix absent from the release; outside the declared searched space')
             for b in STRUCTURE_FILE]),
         dict(name='e3_onehot', conditional=False, levels=[_lvl(True), _lvl(False)]),
         dict(name='rdkit_desc', conditional=False, levels=[_lvl(True), _lvl(False)]),
@@ -994,7 +984,7 @@ def _encoder_finetune_objective(trial, encoder_mode, objective, trial_seed, devi
     return float(np.mean(list(per_target.values())))
 
 
-def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space):
+def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space, n_workers=NJOBS):
     """Mean LOTO AUROC over the primary cohort for one trial."""
     objective = trial.suggest_categorical('objective', active_levels(space, 'objective'))
     encoder_mode = trial.suggest_categorical('encoder_mode', active_levels(space, 'encoder_mode'))
@@ -1023,7 +1013,7 @@ def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space):
             b = compute_transfer_rate(Xwh[te], Xwh[tr], y[tr], k=10)
             X_tr = np.column_stack([X_tr, a])
             X_te = np.column_stack([X_te, b])
-        prob = train_and_predict(trial, X_tr, y[tr], X_te, dims, trial_seed, device)
+        prob = train_and_predict(trial, X_tr, y[tr], X_te, dims, trial_seed, device, n_workers=n_workers)
         per_target[str(uid)] = float(auroc_defined(y[te], prob))
         trial.report(float(np.mean(list(per_target.values()))), step)  # per-fold intermediate
         if trial.number >= n_random and trial.should_prune():  # prune only after startup
@@ -1064,6 +1054,10 @@ def run_record(device, args, heads, trials_per_head):
                     pruned_phase='exploitation', startup_phase_pruned=False),
         budget=dict(n_trials=int(args.n_trials), n_random=int(args.n_random),
                     n_exploitation=int(max(0, args.n_trials - args.n_random))),
+        concurrency=dict(n_concurrent=int(args.n_concurrent),
+                         workers_per_trial=max(1, NJOBS // args.n_concurrent),
+                         note='concurrent trials reduce the number of completed trials the '
+                              'sampler sees when it suggests; the random startup phase is unaffected'),
         fold_drop_rule='src.cohort.usable_mask (engine rule: train and test each carry both classes)',
         per_trial_wall_time='optuna datetime_start/datetime_complete per trial')
 
@@ -1078,7 +1072,9 @@ def run_search(args):
     import collections
     from optuna.samplers import TPESampler, PartialFixedSampler
     from optuna.pruners import MedianPruner
+    verify_level_inputs()  # fail by name here if a declared searched level's matrix is absent
     c, df, y, targets = load_corpus()
+    workers = max(1, NJOBS // args.n_concurrent)  # per-trial workers, divided across concurrent trials
     full_cohort = c['cohort']  # the primary cohort the objective is scored on
     # screening scores on a recorded subset; the flag absent keeps the full cohort
     cohort = screening_cohort(full_cohort, args.screening_targets) if args.screening_targets else full_cohort
@@ -1106,12 +1102,13 @@ def run_search(args):
 
         def objective(trial, hpo_seed=hpo_seed):
             return evaluate_trial(trial, hpo_seed * 1000 + trial.number,
-                                  device, c, df, y, targets, cohort, space)
+                                  device, c, df, y, targets, cohort, space, n_workers=workers)
 
         t0 = time.time()
         if len(study.trials) < args.n_random:  # random startup phase, unpruned by rule
             study.sampler = startup
-            study.optimize(objective, n_trials=args.n_random - len(study.trials))
+            study.optimize(objective, n_trials=args.n_random - len(study.trials),
+                           n_jobs=args.n_concurrent)
         done = collections.Counter(t.params.get('head_type')  # exploitation trials already spent per head
                                    for t in study.trials if t.number >= args.n_random)
         for head, q in zip(heads, quota):  # parity: each head gets an equal exploitation slice
@@ -1119,7 +1116,7 @@ def run_search(args):
             if need > 0:
                 study.sampler = PartialFixedSampler({'head_type': head},
                                                     TPESampler(n_startup_trials=0, seed=hpo_seed))
-                study.optimize(objective, n_trials=need)
+                study.optimize(objective, n_trials=need, n_jobs=args.n_concurrent)
         print(f'seed {hpo_seed}: {len(study.trials)} trials, best '
               f'{study.best_value:.4f}, {time.time() - t0:.0f}s', file=sys.stderr)
 
@@ -1132,6 +1129,8 @@ def add_search_args(ap):
     ap.add_argument('--n-random', type=int, default=N_RANDOM)
     # screening targets: 0 keeps the full primary cohort (the default objective)
     ap.add_argument('--screening-targets', type=int, default=0)
+    # concurrent trials; per-trial workers are NJOBS // n_concurrent so the box is not oversubscribed
+    ap.add_argument('--n-concurrent', type=int, default=4)
     # folds a trial completes before the exploitation-phase median pruner may prune it
     ap.add_argument('--prune-warmup', type=int, default=10)
     ap.add_argument('--storage-dir', default=RERUN_DIR)
