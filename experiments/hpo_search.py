@@ -997,7 +997,6 @@ def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space, 
     normalize = dims.get('normalize', False)
     use_wt = dims.get('use_warhead_transfer', False)
     Xwh = warhead_morgan(df['smiles'].values) if use_wt else None
-    n_random = space['trial_budget']['n_random']  # the unpruned startup-phase size
     per_target, dropped = {}, []
     for step, uid in enumerate(cohort):
         te = targets == uid
@@ -1016,7 +1015,7 @@ def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space, 
         prob = train_and_predict(trial, X_tr, y[tr], X_te, dims, trial_seed, device, n_workers=n_workers)
         per_target[str(uid)] = float(auroc_defined(y[te], prob))
         trial.report(float(np.mean(list(per_target.values()))), step)  # per-fold intermediate
-        if trial.number >= n_random and trial.should_prune():  # prune only after startup
+        if trial.user_attrs.get('phase') == 'exploit' and trial.should_prune():  # prune only in exploitation (phase tag, so a refilled startup trial is never pruned)
             trial.set_user_attr('per_target_aurocs', per_target)  # the folds it completed
             trial.set_user_attr('n_targets_evaluated', len(per_target))
             trial.set_user_attr('feature_dims', dims)
@@ -1043,6 +1042,7 @@ def run_record(device, args, heads, trials_per_head):
     """The audit trail a reader needs from the study alone: hardware, sampler, pruner,
     budget, fold-drop rule. Per-trial wall time is each trial's Optuna start/complete."""
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
+    workers_per_trial = max(1, NJOBS // args.n_workers)
     return dict(
         hardware=dict(device=str(device), gpu=gpu, torch=torch.__version__,
                       torch_cuda=torch.version.cuda, n_jobs=NJOBS, cpu_count=os.cpu_count()),
@@ -1054,10 +1054,16 @@ def run_record(device, args, heads, trials_per_head):
                     pruned_phase='exploitation', startup_phase_pruned=False),
         budget=dict(n_trials=int(args.n_trials), n_random=int(args.n_random),
                     n_exploitation=int(max(0, args.n_trials - args.n_random))),
-        concurrency=dict(n_concurrent=int(args.n_concurrent),
-                         workers_per_trial=max(1, NJOBS // args.n_concurrent),
-                         note='concurrent trials reduce the number of completed trials the '
-                              'sampler sees when it suggests; the random startup phase is unaffected'),
+        concurrency=dict(model='independent worker processes, one trial at a time each, '
+                               'against one shared SQLite study by ask/tell',
+                         n_workers=int(args.n_workers), workers_per_trial=workers_per_trial,
+                         removed='in-thread trial concurrency (Optuna n_jobs): the measured '
+                                 'four-thread run put ~1 core on four trials (GIL-bound), so it is '
+                                 'deleted, not kept as an option',
+                         reproducibility='each trial model seed is study_seed*1000+trial.number, '
+                                 'so it survives any worker scheduling; the order configurations '
+                                 'are drawn in does not, so a study is reproducible per trial but '
+                                 'not as an exact trial sequence'),
         fold_drop_rule='src.cohort.usable_mask (engine rule: train and test each carry both classes)',
         per_trial_wall_time='optuna datetime_start/datetime_complete per trial')
 
@@ -1068,13 +1074,125 @@ def _head_quota(n_exploit, heads):
     return [base + (1 if i < extra else 0) for i in range(len(heads))]
 
 
-def run_search(args):
+# this worker's in-flight trial, so a terminated worker can record it FAILED by number
+_CURRENT = {'study': None, 'trial': None}
+
+
+def _install_release_handler():
+    """On SIGTERM/SIGINT record the in-flight trial FAILED by its number, so a killed
+    worker leaves no RUNNING ghost and nothing it half-ran is silently counted."""
+    import signal
+    def _release(signum, frame):
+        s, t = _CURRENT['study'], _CURRENT['trial']
+        if s is not None and t is not None:
+            s.tell(t, state=optuna.trial.TrialState.FAIL)
+        os._exit(143)
+    signal.signal(signal.SIGTERM, _release)
+    signal.signal(signal.SIGINT, _release)
+
+
+def _live(study):
+    """Trials that count toward the budget, read fresh: everything but FAILED, so a
+    FAILED slot (a cancelled race or a killed worker's trial) frees for a refill."""
+    return [t for t in study.get_trials(deepcopy=False)
+            if t.state != optuna.trial.TrialState.FAIL]
+
+
+def _next_claim(study, n_random, heads, quota):
+    """The phase, and head for exploitation, of the next trial to claim, decided from
+    the live study so the random/exploit split and per-head parity hold for any worker
+    count; 'full' means the declared budget is already held."""
     import collections
+    live = _live(study)
+    if sum(1 for t in live if t.user_attrs.get('phase') == 'random') < n_random:
+        return 'random', None
+    done = collections.Counter(t.user_attrs.get('exploit_head') for t in live
+                               if t.user_attrs.get('phase') == 'exploit')
+    deficits = [(quota[i] - done.get(h, 0), i, h) for i, h in enumerate(heads)]
+    best = max((d for d in deficits if d[0] > 0), key=lambda d: (d[0], -d[1]), default=None)
+    return ('exploit', best[2]) if best else ('full', None)
+
+
+def _is_surplus(study, trial, phase, head, n_random, heads, quota):
+    """True when this just-claimed trial overflows its bucket because another worker won
+    the same slot: only the lowest-numbered claims up to a bucket's quota are kept, so no
+    bucket exceeds its quota and the workers together never overshoot the budget."""
+    live = _live(study)
+    if phase == 'random':
+        nums, cap = {t.number for t in live if t.user_attrs.get('phase') == 'random'}, n_random
+    else:
+        nums = {t.number for t in live if t.user_attrs.get('exploit_head') == head}
+        cap = quota[heads.index(head)]
+    nums.add(trial.number)  # our own claim always counts, whatever the storage read returned
+    return trial.number not in set(sorted(nums)[:cap])
+
+
+def _serve_one_study(hpo_seed, args, out_dir, space, device, c, df, y, targets, cohort,
+                     heads, quota, workers_per_trial):
+    """Join (or create) one named study and claim trials one at a time until the study
+    holds the declared budget, continuing from whatever other workers have already done."""
+    import fcntl
     from optuna.samplers import TPESampler, PartialFixedSampler
     from optuna.pruners import MedianPruner
+    from optuna.trial import TrialState
+    pruner = MedianPruner(n_startup_trials=args.n_random, n_warmup_steps=args.prune_warmup)
+    # an exclusive lock serialises schema init and study creation: exactly one worker builds the schema and the study, the rest open them, so concurrent start does not race
+    with open(f'{out_dir}/hpo_v2_seed{hpo_seed}.init.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        # a generous SQLite busy timeout serialises the many row writers without lock errors
+        storage = optuna.storages.RDBStorage(f'sqlite:///{out_dir}/hpo_v2_seed{hpo_seed}.db',
+                                             engine_kwargs={'connect_args': {'timeout': 60}})
+        study = optuna.create_study(study_name=f'hpo_v2_seed{hpo_seed}', storage=storage,
+                                    pruner=pruner, direction='maximize', load_if_exists=True)
+        if 'run_record' not in study.user_attrs:  # the creating worker records the space and budget once
+            study.set_user_attr('search_space', space)
+            study.set_user_attr('run_record', run_record(device, args, heads, quota))
+            study.set_user_attr('objective_comparability', objective_comparability())
+    # sampler seed = study seed offset by this worker's index, so workers draw different configurations (the per-trial model seed stays study_seed*1000+number)
+    startup = TPESampler(n_startup_trials=args.n_random, seed=hpo_seed * 1000 + args.worker_index)
+    exploit = TPESampler(n_startup_trials=0, seed=hpo_seed * 1000 + args.worker_index)
+    t0 = time.time()
+    while True:
+        phase, head = _next_claim(study, args.n_random, heads, quota)
+        if phase == 'full':  # the study already holds the declared budget
+            break
+        study.sampler = startup if phase == 'random' else PartialFixedSampler({'head_type': head}, exploit)
+        trial = study.ask()  # the storage assigns a globally unique trial number atomically
+        trial.set_user_attr('phase', phase)
+        trial.set_user_attr('worker_index', args.worker_index)
+        if phase == 'exploit':
+            trial.set_user_attr('exploit_head', head)
+        if _is_surplus(study, trial, phase, head, args.n_random, heads, quota):
+            study.tell(trial, state=TrialState.FAIL)  # lost the race for this slot; recorded FAILED by number, never run
+            continue
+        _CURRENT['study'], _CURRENT['trial'] = study, trial
+        try:
+            value = evaluate_trial(trial, hpo_seed * 1000 + trial.number, device, c, df,
+                                   y, targets, cohort, space, n_workers=workers_per_trial)
+        except optuna.TrialPruned:
+            _CURRENT['trial'] = None
+            study.tell(trial, state=TrialState.PRUNED)
+        except BaseException:
+            _CURRENT['trial'] = None
+            study.tell(trial, state=TrialState.FAIL)  # a crash records the trial FAILED by number, not a RUNNING ghost
+            raise
+        else:
+            _CURRENT['trial'] = None
+            study.tell(trial, value)
+    _CURRENT['study'] = None
+    held = _live(study)
+    best = f'{study.best_value:.4f}' if any(t.state == TrialState.COMPLETE for t in held) else 'n/a'
+    print(f'seed {hpo_seed} worker {args.worker_index}: study holds {len(held)} trials, '
+          f'best {best}, {time.time() - t0:.0f}s', file=sys.stderr)
+
+
+def run_search(args):
+    """One worker process: verify inputs, then join each selected study and claim trials
+    one at a time. Launch several of these to search one study in parallel; trial
+    concurrency is across processes now, never threads."""
     verify_level_inputs()  # fail by name here if a declared searched level's matrix is absent
     c, df, y, targets = load_corpus()
-    workers = max(1, NJOBS // args.n_concurrent)  # per-trial workers, divided across concurrent trials
+    workers_per_trial = max(1, NJOBS // args.n_workers)  # forest/boosting threads per trial, sized so n_workers trials do not oversubscribe
     full_cohort = c['cohort']  # the primary cohort the objective is scored on
     # screening scores on a recorded subset; the flag absent keeps the full cohort
     cohort = screening_cohort(full_cohort, args.screening_targets) if args.screening_targets else full_cohort
@@ -1089,36 +1207,13 @@ def run_search(args):
     if os.path.abspath(out_dir) == os.path.abspath('data/hpo'):
         raise ValueError('data/hpo holds the deposited studies; a rerun must use another directory')
     os.makedirs(out_dir, exist_ok=True)
-    for hpo_seed in STUDY:  # the declared budget: len(STUDY) studies of n_trials each
-        storage = f'sqlite:///{out_dir}/hpo_v2_seed{hpo_seed}.db'
-        startup = TPESampler(n_startup_trials=args.n_random, seed=hpo_seed)
-        pruner = MedianPruner(n_startup_trials=args.n_random, n_warmup_steps=args.prune_warmup)
-        study = optuna.create_study(study_name=f'hpo_v2_seed{hpo_seed}',
-                                    storage=storage, sampler=startup, pruner=pruner,
-                                    direction='maximize', load_if_exists=True)
-        study.set_user_attr('search_space', space)  # the reachable space and budget
-        study.set_user_attr('run_record', run_record(device, args, heads, quota))
-        study.set_user_attr('objective_comparability', objective_comparability())
-
-        def objective(trial, hpo_seed=hpo_seed):
-            return evaluate_trial(trial, hpo_seed * 1000 + trial.number,
-                                  device, c, df, y, targets, cohort, space, n_workers=workers)
-
-        t0 = time.time()
-        if len(study.trials) < args.n_random:  # random startup phase, unpruned by rule
-            study.sampler = startup
-            study.optimize(objective, n_trials=args.n_random - len(study.trials),
-                           n_jobs=args.n_concurrent)
-        done = collections.Counter(t.params.get('head_type')  # exploitation trials already spent per head
-                                   for t in study.trials if t.number >= args.n_random)
-        for head, q in zip(heads, quota):  # parity: each head gets an equal exploitation slice
-            need = q - done.get(head, 0)
-            if need > 0:
-                study.sampler = PartialFixedSampler({'head_type': head},
-                                                    TPESampler(n_startup_trials=0, seed=hpo_seed))
-                study.optimize(objective, n_trials=need, n_jobs=args.n_concurrent)
-        print(f'seed {hpo_seed}: {len(study.trials)} trials, best '
-              f'{study.best_value:.4f}, {time.time() - t0:.0f}s', file=sys.stderr)
+    _install_release_handler()
+    seeds = [args.study_seed] if args.study_seed is not None else list(STUDY)  # one named study or every declared study in turn
+    for hpo_seed in seeds:
+        if hpo_seed not in STUDY:
+            raise ValueError(f'--study-seed {hpo_seed} is not a declared study seed {tuple(STUDY)}')
+        _serve_one_study(hpo_seed, args, out_dir, space, device, c, df, y, targets,
+                         cohort, heads, quota, workers_per_trial)
 
 
 def add_search_args(ap):
@@ -1129,8 +1224,12 @@ def add_search_args(ap):
     ap.add_argument('--n-random', type=int, default=N_RANDOM)
     # screening targets: 0 keeps the full primary cohort (the default objective)
     ap.add_argument('--screening-targets', type=int, default=0)
-    # concurrent trials; per-trial workers are NJOBS // n_concurrent so the box is not oversubscribed
-    ap.add_argument('--n-concurrent', type=int, default=4)
+    # worker processes sharing each study; per-trial forest/boosting threads are NJOBS // n_workers so the box is not oversubscribed
+    ap.add_argument('--n-workers', type=int, default=1)
+    # this worker's index in [0, n_workers); offsets the sampler seed so workers draw different configurations
+    ap.add_argument('--worker-index', type=int, default=0)
+    # serve one named study by its seed; absent, the worker serves every declared study in turn
+    ap.add_argument('--study-seed', type=int, default=None)
     # folds a trial completes before the exploitation-phase median pruner may prune it
     ap.add_argument('--prune-warmup', type=int, default=10)
     ap.add_argument('--storage-dir', default=RERUN_DIR)
