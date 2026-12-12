@@ -31,3 +31,6 @@ venv/
 
 # search output
 data/hpo_rerun/
+
+# cohort-sensitivity per-setting cache (intermediate; the artefact is results/cohort_sensitivity.json)
+results/cohort_sensitivity_parts/

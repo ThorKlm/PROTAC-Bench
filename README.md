@@ -60,6 +60,12 @@ targets with both exclusions off — is a disclosed exclusions-off sensitivity c
 not a co-primary one: thousands of its training rows are identical by SMILES to its
 held-out test rows. Each arm is evaluated on both.
 
+The cohort eligibility gates — a minimum of 10 rows per target and an activity rate in
+[0.1, 0.9], which admit 61 of the 173 targets — are a declared choice, not a tuned one.
+The supplementary cohort eligibility-gate sensitivity analysis holds the reference arm
+fixed and varies these gates one factor at a time, reporting whether the reference value
+is stable at the suite's own resolution; the primary definition is unchanged throughout.
+
 The `bond_mpnn` arm keeps the reverse bond and omits the initial-message residual, so
 it is a simplified undirected bond-message network, not Chemprop's directed MPNN, and
 is displayed with that qualification.
@@ -145,12 +151,12 @@ label because they record those gone deposited studies and are not re-run.
     experiments/        one script per experiment family, named script_NN_keywords.py and numbered
                         in the order its output first appears in the document; the two deposited-input
                         builders (fold files, embedding matrices) are numbered first and the figure
-                        renderer (script_19_figures.py) last
+                        renderer (script_20_figures.py) last
     CITATION.cff        how to cite this resource
     tests/              a standalone smoke test of the reference arm (`python tests/test_smoke.py`
                         or under pytest; completes in under a minute)
     results/            artefacts and the reproduction document
-    results/figures/    figures generated from the artefacts, all written by script_19_figures.py
+    results/figures/    figures generated from the artefacts, all written by script_20_figures.py
     data/               corpus, ADMET scores, fold files, sequences and embeddings
 
 The numbered scripts are not a one-to-one map of the experiments: many arms — the

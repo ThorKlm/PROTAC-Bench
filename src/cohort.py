@@ -13,17 +13,21 @@ import pandas as pd
 DEFINITION = dict(cohort='loto_single_accession', min_n=10, min_rate=0.1,
                   max_rate=0.9, constituent_excluded=True, smiles_dedup=True)
 
-def load(data='data/protac_bench.csv', folds='data/loto_folds.json'):
+def load(data='data/protac_bench.csv', folds='data/loto_folds.json', gates=None):
     df = pd.read_csv(data)
     tg = df.target_uniprot.astype(str).values
     smi = df.smiles.astype(str).values
     y = df.label.values.astype(int)
-    f = json.load(open(folds))
-    eligible = sorted(f if isinstance(f, list) else f.keys())
+    if gates is None:
+        f = json.load(open(folds))
+        eligible = sorted(f if isinstance(f, list) else f.keys())
+    else:
+        from src.data_utils import get_eligible_targets  # gates varied only for the declared sensitivity analysis
+        eligible = get_eligible_targets(df, **gates)
     cons = {t: frozenset(t.split('/')) for t in set(tg)}
     cohort = [t for t in eligible if len(cons[t]) == 1]
     return dict(df=df, tg=tg, smi=smi, y=y, cons=cons, cohort=cohort,
-                eligible=eligible)
+                eligible=eligible, gates=gates)
 
 def train_mask(te, c, constituent=True, dedup=True):
     """Training rows for an arbitrary held-out mask.
@@ -72,6 +76,7 @@ def folds_e3(c):
 
 def meta(c, seeds, split=None, n_folds=None, exclusions=None, cohort_name=None):
     m = dict(seeds=list(seeds), n_targets=len(c['cohort']), **DEFINITION)
+    if c.get('gates'): m.update(c['gates'])  # record varied gates; DEFINITION stays the primary default
     if split: m['cohort'] = split
     if cohort_name: m['cohort_name'] = cohort_name
     if n_folds is not None: m['n_folds'] = n_folds

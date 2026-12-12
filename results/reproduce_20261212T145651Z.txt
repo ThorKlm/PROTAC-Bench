@@ -303,7 +303,7 @@ family Tau n 1 mean 0.5587 sd None
 family Translation_factor n 1 mean 0.3923 sd None
 per_family_variation n_families 22 n_unassigned 4 mean_of_family_means 0.548 sd_of_family_means 0.157
 
-*** S: supplementary group: one-at-a-time configuration sweep, leave-one-family-out, cross-E3, temporal-prospective, non-kinase subsets, protein-language-model scaling, deduplication sensitivity, within-target cross-publication cascade; the primary cohort except the non-kinase subsets, which use the exclusions-off eligible cohort ***
+*** S: supplementary group: one-at-a-time configuration sweep, leave-one-family-out, cross-E3, temporal-prospective, non-kinase subsets, protein-language-model scaling, deduplication sensitivity, within-target cross-publication cascade, cohort eligibility-gate sensitivity; the primary cohort except the non-kinase subsets, which use the exclusions-off eligible cohort ***
 cohort_scope primary; the non-kinase subsets use the exclusions-off eligible cohort
 reference rf macro 0.6121 target_se 0.0241 mean_ap 0.6066 ap_baseline_prevalence 0.46 across_seed_sd 0.0099
 reference xgb macro 0.5648 target_se 0.0262 mean_ap 0.5751 ap_baseline_prevalence 0.46 across_seed_sd 0.0
@@ -367,6 +367,16 @@ n_targets 35
 arms random=0.8374,cross_publication=0.6801,loto=0.6796
 bound_random_minus_crosspub 0.1572 ci95 0.0828,0.2291
 crosspub_minus_loto 0.0006 ci95 -0.0292,0.0324
+cohort_sensitivity reference_arm cell_1000 seeds 42,0,1,2,3,4,5,6,7,8 primary_unchanged True
+cohort_sensitivity primary gates min_n=10,min_rate=0.1,max_rate=0.9 n_targets 61; the primary cohort definition is unchanged and remains the default everywhere
+cohort_sensitivity non_paired each setting evaluates a different set of targets, so the differences are descriptive; no equivalence test or paired statistic applies across settings
+cohort_sensitivity declared gates min_n=10,min_rate=0.1,max_rate=0.9 n_targets 61 macro 0.6121 target_se 0.0241 difference 0.0 source results/cell_1000.json (committed, reused not recomputed)
+cohort_sensitivity min_n_5 gates min_n=5,min_rate=0.1,max_rate=0.9 n_targets 74 macro 0.5884 target_se 0.0247 per_target_sd 0.2124 across_seed_sd 0.01 difference -0.0237 elapsed_min 31.4
+cohort_sensitivity min_n_20 gates min_n=20,min_rate=0.1,max_rate=0.9 n_targets 48 macro 0.6068 target_se 0.0238 per_target_sd 0.1648 across_seed_sd 0.0074 difference -0.0053 elapsed_min 20.2
+cohort_sensitivity rate_005_095 gates min_n=10,min_rate=0.05,max_rate=0.95 n_targets 70 macro 0.6171 target_se 0.024 per_target_sd 0.2009 across_seed_sd 0.0088 difference 0.005 elapsed_min 30.1
+cohort_sensitivity rate_02_08 gates min_n=10,min_rate=0.2,max_rate=0.8 n_targets 48 macro 0.6111 target_se 0.0269 per_target_sd 0.1866 across_seed_sd 0.0067 difference -0.001 elapsed_min 20.0
+cohort_sensitivity spread macro_min 0.5884 macro_max 0.6171 range 0.0287 resolution_median_half_width 0.0357 stable_at_resolution True
+cohort_sensitivity resolution spread 0.0287 across settings vs the suite median interval half-width 0.0357; reference stable at this resolution
 
 provenance
 aggregate_wall_time_min 802.8 n_artefacts_timed 9

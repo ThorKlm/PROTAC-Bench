@@ -1,0 +1,230 @@
+{
+ "_meta": {
+  "analysis": "cohort_eligibility_gate_sensitivity",
+  "seeds": [
+   42,
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "reference_arm": "cell_1000",
+  "reference_spec": {
+   "morgan": true,
+   "warhead": false,
+   "admet": false,
+   "k": 0,
+   "reps": 5
+  },
+  "morgan_bits": 2048,
+  "radius": 2,
+  "primary_definition": {
+   "cohort": "loto_single_accession",
+   "min_n": 10,
+   "min_rate": 0.1,
+   "max_rate": 0.9,
+   "constituent_excluded": true,
+   "smiles_dedup": true
+  },
+  "primary_unchanged": true,
+  "primary_note": "the primary cohort definition is unchanged and remains the default everywhere; these gates are varied only for this analysis",
+  "non_paired_note": "each setting evaluates a different set of targets, so the differences are descriptive; no equivalence test or paired statistic applies across settings",
+  "resolution_median_half_width": 0.0357
+ },
+ "declared": {
+  "gates": {
+   "min_n": 10,
+   "min_rate": 0.1,
+   "max_rate": 0.9
+  },
+  "n_targets": 61,
+  "macro_auroc": 0.6121,
+  "target_se": 0.0241,
+  "per_target_sd": 0.1881,
+  "seed_sd": 0.0099,
+  "source": "results/cell_1000.json (committed, reused not recomputed)",
+  "difference_from_declared": 0.0
+ },
+ "settings": {
+  "min_n_5": {
+   "gates": {
+    "min_n": 5,
+    "min_rate": 0.1,
+    "max_rate": 0.9
+   },
+   "n_targets": 74,
+   "macro_auroc": 0.5884,
+   "target_se": 0.0247,
+   "per_target_sd": 0.2124,
+   "seed_sd": 0.01,
+   "difference_from_declared": -0.0237,
+   "elapsed_min": 31.4,
+   "n_targets_paired": 74,
+   "admitted_vs_declared": [
+    "O15264",
+    "P10415",
+    "P11362",
+    "P31749",
+    "P31751",
+    "P36507",
+    "P56524",
+    "Q03111",
+    "Q13164",
+    "Q14145",
+    "Q8TBX8",
+    "Q92831",
+    "Q9Y243"
+   ],
+   "excluded_vs_declared": [],
+   "per_seed_macro": {
+    "42": 0.6003,
+    "0": 0.5801,
+    "1": 0.5996,
+    "2": 0.5847,
+    "3": 0.5677,
+    "4": 0.5838,
+    "5": 0.5945,
+    "6": 0.5867,
+    "7": 0.5923,
+    "8": 0.5942
+   }
+  },
+  "min_n_20": {
+   "gates": {
+    "min_n": 20,
+    "min_rate": 0.1,
+    "max_rate": 0.9
+   },
+   "n_targets": 48,
+   "macro_auroc": 0.6068,
+   "target_se": 0.0238,
+   "per_target_sd": 0.1648,
+   "seed_sd": 0.0074,
+   "difference_from_declared": -0.0053,
+   "elapsed_min": 20.2,
+   "n_targets_paired": 48,
+   "admitted_vs_declared": [],
+   "excluded_vs_declared": [
+    "O43924",
+    "O60674",
+    "O60760",
+    "O75530",
+    "P08581",
+    "P11474",
+    "P15170",
+    "Q08881",
+    "Q16539",
+    "Q5S007",
+    "Q93009",
+    "Q96SW2",
+    "Q9Y616"
+   ],
+   "per_seed_macro": {
+    "42": 0.6134,
+    "0": 0.6082,
+    "1": 0.6118,
+    "2": 0.5971,
+    "3": 0.5933,
+    "4": 0.6088,
+    "5": 0.6093,
+    "6": 0.6054,
+    "7": 0.6178,
+    "8": 0.6032
+   }
+  },
+  "rate_005_095": {
+   "gates": {
+    "min_n": 10,
+    "min_rate": 0.05,
+    "max_rate": 0.95
+   },
+   "n_targets": 70,
+   "macro_auroc": 0.6171,
+   "target_se": 0.024,
+   "per_target_sd": 0.2009,
+   "seed_sd": 0.0088,
+   "difference_from_declared": 0.005,
+   "elapsed_min": 30.1,
+   "n_targets_paired": 70,
+   "admitted_vs_declared": [
+    "P07437",
+    "P49841",
+    "P61964",
+    "Q07817",
+    "Q13489",
+    "Q13490",
+    "Q13547",
+    "Q8NB16",
+    "Q9H8M2"
+   ],
+   "excluded_vs_declared": [],
+   "per_seed_macro": {
+    "42": 0.6166,
+    "0": 0.613,
+    "1": 0.6223,
+    "2": 0.6068,
+    "3": 0.6025,
+    "4": 0.6117,
+    "5": 0.6215,
+    "6": 0.625,
+    "7": 0.632,
+    "8": 0.6194
+   }
+  },
+  "rate_02_08": {
+   "gates": {
+    "min_n": 10,
+    "min_rate": 0.2,
+    "max_rate": 0.8
+   },
+   "n_targets": 48,
+   "macro_auroc": 0.6111,
+   "target_se": 0.0269,
+   "per_target_sd": 0.1866,
+   "seed_sd": 0.0067,
+   "difference_from_declared": -0.001,
+   "elapsed_min": 20.0,
+   "n_targets_paired": 48,
+   "admitted_vs_declared": [],
+   "excluded_vs_declared": [
+    "O43924",
+    "P14902",
+    "P15056",
+    "P36969",
+    "P49336",
+    "P49840",
+    "P51531",
+    "P98170",
+    "Q02750",
+    "Q06187",
+    "Q9NWZ3",
+    "Q9Y2I7",
+    "Q9Y616"
+   ],
+   "per_seed_macro": {
+    "42": 0.6198,
+    "0": 0.6089,
+    "1": 0.6182,
+    "2": 0.6049,
+    "3": 0.6065,
+    "4": 0.6079,
+    "5": 0.6034,
+    "6": 0.6103,
+    "7": 0.6229,
+    "8": 0.6083
+   }
+  }
+ },
+ "spread": {
+  "macro_min": 0.5884,
+  "macro_max": 0.6171,
+  "range": 0.0287,
+  "resolution_median_half_width": 0.0357,
+  "stable_at_resolution": true
+ }
+}

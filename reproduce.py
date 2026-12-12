@@ -46,6 +46,7 @@ RECOVER = {'gin.json': 'python reproduce.py --resume',
            'bond_mpnn.json': 'python reproduce.py --resume',
            'multiplicity.json': 'python experiments/script_08_contrasts.py',
            'equivalence.json': 'python experiments/script_08_contrasts.py',
+           'cohort_sensitivity.json': 'python experiments/script_19_cohortsens.py',
            'provenance.json': 'python experiments/script_02_build_embeddings.py',
            'protocols.json': 'python experiments/script_05_protocols.py rf',
            'protocols_xgb.json': 'python experiments/script_05_protocols.py xgb',
@@ -622,16 +623,43 @@ def _cross_publication():
     c = d['crosspub_minus_loto']
     w(f'crosspub_minus_loto {v(c["point"])} ci95 {c["ci95"][0]},{c["ci95"][1]}')
 
+def _cohort_sensitivity():
+    # the cohort eligibility gates are a declared choice; this reports the reference value's stability under them
+    d = g(f'{R}/cohort_sensitivity.json'); m = d['_meta']
+    gfmt = lambda x: ','.join(f'{k}={x[k]}' for k in ('min_n', 'min_rate', 'max_rate'))
+    w(f'cohort_sensitivity reference_arm {m["reference_arm"]} '
+      f'seeds {",".join(str(s) for s in m["seeds"])} primary_unchanged {m["primary_unchanged"]}')
+    dc = d['declared']
+    w(f'cohort_sensitivity primary gates {gfmt(dc["gates"])} n_targets {dc["n_targets"]}; '
+      f'the primary cohort definition is unchanged and remains the default everywhere')
+    w(f'cohort_sensitivity non_paired {m["non_paired_note"]}')
+    w(f'cohort_sensitivity declared gates {gfmt(dc["gates"])} n_targets {dc["n_targets"]} '
+      f'macro {v(dc["macro_auroc"])} target_se {v(dc["target_se"])} difference 0.0 '
+      f'source {dc["source"]}')
+    for name, s in d['settings'].items():
+        w(f'cohort_sensitivity {name} gates {gfmt(s["gates"])} n_targets {s["n_targets"]} '
+          f'macro {v(s["macro_auroc"])} target_se {v(s["target_se"])} '
+          f'per_target_sd {v(s["per_target_sd"])} across_seed_sd {v(s["seed_sd"])} '
+          f'difference {v(s["difference_from_declared"])} elapsed_min {v(s["elapsed_min"])}')
+    sp = d['spread']
+    w(f'cohort_sensitivity spread macro_min {v(sp["macro_min"])} macro_max {v(sp["macro_max"])} '
+      f'range {v(sp["range"])} resolution_median_half_width {v(sp["resolution_median_half_width"])} '
+      f'stable_at_resolution {sp["stable_at_resolution"]}')
+    w(f'cohort_sensitivity resolution spread {v(sp["range"])} across settings vs the suite '
+      f'median interval half-width {v(sp["resolution_median_half_width"])}; reference '
+      f'{"stable" if sp["stable_at_resolution"] else "not stable"} at this resolution')
+
 def block_supplementary():
     head('S', 'supplementary group: one-at-a-time configuration '
          'sweep, leave-one-family-out, cross-E3, temporal-prospective, non-kinase '
          'subsets, protein-language-model scaling, '
-         'deduplication sensitivity, within-target cross-publication cascade; the '
+         'deduplication sensitivity, within-target cross-publication cascade, '
+         'cohort eligibility-gate sensitivity; the '
          'primary cohort except the non-kinase subsets, which use the exclusions-off '
          'eligible cohort')
     w('cohort_scope primary; the non-kinase subsets use the exclusions-off eligible cohort')
     _sweep(); _splits(); _temporal(); _nonkinase()
-    _plm_scaling(); _cohort_cells(); _cross_publication()
+    _plm_scaling(); _cohort_cells(); _cross_publication(); _cohort_sensitivity()
 
 
 # core experiment 3 (second half): hyperparameter search (rendered only under --hpo)
@@ -1118,6 +1146,6 @@ if __name__ == '__main__':
                      'plm_scaling', a.resume)
     build(blocks, stem)
     if not a.print_only:
-        from experiments.script_19_figures import main as render
+        from experiments.script_20_figures import main as render
         render()
     if a.verify_against: verify_against(a.verify_against)
