@@ -35,6 +35,22 @@ def get_eligible_targets(df, min_n=10, min_rate=0.1, max_rate=0.9):
     return sorted(eligible)
 
 
+def mean_pool_embeddings(P, pos, targets):
+    """Per-target protein block: average the deposited rows for each composite
+    key's constituent accessions; returns the matrix and any partial fallbacks."""
+    M = np.zeros((len(targets), P.shape[1]), dtype=np.float32)
+    partial = {}
+    for i, t in enumerate(targets):
+        acc = str(t).split('/')
+        js = [pos[u] for u in acc if u in pos]
+        if not js:
+            raise KeyError(f'no protein embedding row for any accession of {t!r}')
+        if len(js) < len(acc):
+            partial[str(t)] = [u for u in acc if u not in pos]
+        M[i] = P[js].mean(axis=0)
+    return M, partial
+
+
 def load_admet(path='data/admet_scores.csv'):
     """Precomputed ADMET scores, shape (n, 7)."""
     df = pd.read_csv(path)

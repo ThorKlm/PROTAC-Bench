@@ -12,7 +12,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
 from src.seeds import CANONICAL
 from src.cohort import load, masks
-from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS
+from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS, mean_pool_embeddings
 from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
 
 PLM_SCALES = ('8M', '35M', '150M', '650M', '3B')
@@ -37,12 +37,7 @@ def _scale_matrix(scale, c):
     ids = [str(x) for x in np.load(_require(f'{EMB_DIR}/target_ids.npy'),
                                    allow_pickle=True)]
     pos = {t: i for i, t in enumerate(ids)}
-    M = np.zeros((len(c['tg']), P.shape[1]), dtype=np.float32)
-    for i, t in enumerate(c['tg']):
-        js = [pos[u] for u in str(t).split('/') if u in pos]
-        if not js:
-            raise KeyError(f'no protein embedding for {t!r}')
-        M[i] = P[js].mean(axis=0)
+    M, _ = mean_pool_embeddings(P, pos, c['tg'])
     return M
 
 

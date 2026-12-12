@@ -13,8 +13,8 @@ from joblib import Parallel, delayed, parallel_config
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score, average_precision_score
 from src.cohort import meta, train_mask, usable_mask
-from src.features import compute_transfer_rate, select_stratified
-from src.data_utils import MORGAN_BITS, MORGAN_RADIUS
+from src.features import warhead_transfer_block, select_stratified
+from src.data_utils import MORGAN_BITS, MORGAN_RADIUS, mean_pool_embeddings
 
 # reference random-forest geometry, declared once and imported by every arm.
 N_ESTIMATORS = 200
@@ -100,12 +100,7 @@ def embedding(kind, c):
         P = np.load(_require_npy(f'{d}/esm2_650m_targets.npy'))
         ids = [str(x) for x in np.load(_require_npy(f'{d}/target_ids.npy'), allow_pickle=True)]
         pos = {t: i for i, t in enumerate(ids)}
-        M = np.zeros((len(c['tg']), P.shape[1]), dtype=np.float32)
-        for i, t in enumerate(c['tg']):
-            js = [pos[u] for u in str(t).split('/') if u in pos]
-            if not js:
-                raise KeyError(f'no protein embedding for {t!r}')
-            M[i] = P[js].mean(axis=0)
+        M, _ = mean_pool_embeddings(P, pos, c['tg'])
     else:
         raise ValueError(f'unknown embedding {kind!r}')
     if len(M) != len(c['tg']):
@@ -121,10 +116,8 @@ def features(c, X, Xa, tr, te, use_morgan, use_warhead, use_admet,
     if use_morgan:
         ftr.append(X[tr]); fte.append(X[te])
     if use_warhead:
-        ytr = c['y'][tr]
-        a = compute_transfer_rate(X[tr], X[tr], ytr, k=10)
-        b = compute_transfer_rate(X[te], X[tr], ytr, k=10)
-        ftr.append(np.asarray(a).reshape(-1, 1)); fte.append(np.asarray(b).reshape(-1, 1))
+        ta, tb = warhead_transfer_block(X[tr], X[te], c['y'][tr])
+        ftr.append(ta); fte.append(tb)
     if use_admet:
         ftr.append(Xa[tr]); fte.append(Xa[te])
     for kind, use in (('chemberta', use_chemberta), ('esm', use_esm)):

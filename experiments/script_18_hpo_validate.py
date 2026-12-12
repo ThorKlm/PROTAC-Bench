@@ -33,7 +33,7 @@ from sklearn.metrics import roc_auc_score, average_precision_score
 from src.seeds import CANONICAL
 from src.cohort import load, masks, usable, meta, DEFINITION
 from src.engine import versions
-from src.features import compute_transfer_rate
+from src.features import warhead_transfer_block
 from experiments.script_15_hpo_search import (build_features, train_and_predict,
                                     warhead_morgan, required_matrices, auroc_defined)
 import torch
@@ -167,8 +167,7 @@ def validate_config(params, c, folds, seeds, device):
             yte = y[te]
             X_tr, X_te = X[tr], X[te]
             if use_wt:
-                a = compute_transfer_rate(Xwh[tr], Xwh[tr], y[tr], k=10)
-                b = compute_transfer_rate(Xwh[te], Xwh[tr], y[tr], k=10)
+                a, b = warhead_transfer_block(Xwh[tr], Xwh[te], y[tr])
                 X_tr = np.column_stack([X_tr, a])
                 X_te = np.column_stack([X_te, b])
             prob = train_and_predict(trial, X_tr, y[tr], X_te, dims, s, device)

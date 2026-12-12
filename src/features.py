@@ -32,6 +32,13 @@ def compute_transfer_rate(X_test, X_train, y_train, k=10):
     return rates
 
 
+def warhead_transfer_block(X_train, X_test, y_train, k=10):
+    """Warhead transfer-rate columns for the train and test fingerprint blocks."""
+    a = compute_transfer_rate(X_train, X_train, y_train, k=k)
+    b = compute_transfer_rate(X_test, X_train, y_train, k=k)
+    return a.reshape(-1, 1), b.reshape(-1, 1)
+
+
 def select_stratified(test_idx, y_test, k, rng, pred_probs):
     """Select k shots by binning on predicted probability quintiles and
     sampling proportionally to bin occupancy."""

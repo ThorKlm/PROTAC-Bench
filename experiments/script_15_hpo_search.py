@@ -46,8 +46,8 @@ from sklearn.preprocessing import StandardScaler
 
 from src.seeds import STUDY, CANONICAL
 from src.cohort import load, train_mask, usable_mask
-from src.data_utils import compute_morgan, load_admet
-from src.features import compute_transfer_rate
+from src.data_utils import compute_morgan, load_admet, mean_pool_embeddings
+from src.features import warhead_transfer_block
 
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 
@@ -128,16 +128,7 @@ def _prot_matrix(fname, targets):
         pos = {t: i for i, t in enumerate(_target_ids())}
         _CACHE[key] = (P, pos)
     P, pos = _CACHE[key]
-    M = np.zeros((len(targets), P.shape[1]), dtype=np.float32)
-    partial = {}
-    for i, t in enumerate(targets):
-        acc = str(t).split('/')
-        js = [pos[u] for u in acc if u in pos]
-        if not js:
-            raise KeyError(f'{fname} holds no row for any accession of {t}')
-        if len(js) < len(acc):
-            partial[str(t)] = [u for u in acc if u not in pos]
-        M[i] = P[js].mean(axis=0)
+    M, partial = mean_pool_embeddings(P, pos, targets)
     _CACHE.setdefault('prot_partial', {})[fname] = partial
     return M
 
@@ -1008,8 +999,7 @@ def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space, 
         if normalize:
             X_tr, X_te = _fold_normalize(X_tr, X_te)
         if use_wt:
-            a = compute_transfer_rate(Xwh[tr], Xwh[tr], y[tr], k=10)
-            b = compute_transfer_rate(Xwh[te], Xwh[tr], y[tr], k=10)
+            a, b = warhead_transfer_block(Xwh[tr], Xwh[te], y[tr])
             X_tr = np.column_stack([X_tr, a])
             X_te = np.column_stack([X_te, b])
         prob = train_and_predict(trial, X_tr, y[tr], X_te, dims, trial_seed, device, n_workers=n_workers)

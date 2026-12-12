@@ -6,14 +6,14 @@ import json, time, numpy as np, pandas as pd
 from collections import defaultdict
 from joblib import Parallel, delayed
 from rdkit import Chem, RDLogger
-from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if __name__ != '__main__':
     raise ImportError('this module runs top-level work on import; run as a script')
 from src.seeds import CANONICAL
-from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
+from src.cohort import train_mask, usable_mask
+from src.engine import versions, model_for, RF, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
 from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS
 RDLogger.DisableLog('rdApp.*')
 SEEDS = CANONICAL
@@ -30,20 +30,13 @@ single = [t for t in elig if len(cons[t]) == 1]
 print(f'cohorts: {len(elig)} folds, {len(single)} single-target; '
       f'composites {[t for t in elig if len(cons[t])>1]}', flush=True)
 X = np.ascontiguousarray(compute_morgan(df.smiles.tolist()))
+c = dict(tg=tg, smi=smi, y=y, cons=cons)  # engine/cohort path operates on this corpus view
 def one(t, s, dedup, excl):
     te = tg == t
-    if len(np.unique(y[te])) < 2: return None
-    if excl:
-        held = cons[t]
-        tr = np.array([not (cons[u] & held) for u in tg])
-    else:
-        tr = ~te
-    if dedup:
-        tr = tr & ~np.isin(smi, smi[te])
-    if len(np.unique(y[tr])) < 2: return None
-    clf = RandomForestClassifier(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
-                                 class_weight=CLASS_WEIGHT, random_state=s, n_jobs=1)
-    clf.fit(X[tr], y[tr])
+    ex = dict(constituent=excl, dedup=dedup)
+    if not usable_mask(te, c, **ex): return None
+    tr = train_mask(te, c, **ex)
+    clf = model_for({}, s, RF).fit(X[tr], y[tr])
     return (s, t, float(roc_auc_score(y[te], clf.predict_proba(X[te])[:, 1])),
             int(tr.sum()))
 CELLS = [('dedup_65', dict(cohort=elig, dedup=True, excl=False)),

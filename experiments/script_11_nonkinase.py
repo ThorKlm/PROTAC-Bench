@@ -13,7 +13,7 @@ from sklearn.metrics import roc_auc_score
 from scipy.stats import wilcoxon
 from src.seeds import CANONICAL
 from src.data_utils import compute_morgan, get_eligible_targets, load_admet, MORGAN_BITS, MORGAN_RADIUS
-from src.features import compute_transfer_rate
+from src.features import warhead_transfer_block
 from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
 from src.families import KINASE_TARGETS, BROMO_TARGETS
 
@@ -33,9 +33,7 @@ def _paired_p(a, b):
 
 
 def _warhead_feats(FP, y, tr_idx, te_idx, k=10):
-    tr = compute_transfer_rate(FP[tr_idx], FP[tr_idx], y[tr_idx], k=k).reshape(-1, 1)
-    te = compute_transfer_rate(FP[te_idx], FP[tr_idx], y[tr_idx], k=k).reshape(-1, 1)
-    return tr, te
+    return warhead_transfer_block(FP[tr_idx], FP[te_idx], y[tr_idx], k=k)
 
 
 def _eval(FP, admet, y, targets, eligible, seeds, full):
