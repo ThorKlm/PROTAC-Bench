@@ -1,0 +1,196 @@
+*** 3: hyperparameter search and selection bias: the trial population, the variance attribution, and the multi-seed validation of the top configurations ***
+stages screening: single-seed, recorded-subset search, not on the suite reference scale; validation: top configurations over the full 61-target cohort at the ten canonical seeds, the comparable reference-scale stage
+seeds 0,1
+git_commit 0634056
+python 3.12.16
+numpy 2.5.5
+sklearn 1.9.1
+hpo_dir data/hpo_rerun
+studies_present hpo_v2_seed0.db,hpo_v2_seed1.db
+search objective_cohort n_targets 15 n_folds 15 n_folds_dropped 0 definition single-accession, constituent-excluded, SMILES-deduplicated primary cohort, one LOTO fold per target
+search seeds_per_trial 1 source study objective_comparability: one model seed per trial (hpo_seed*1000+trial.number)
+search budget n_trials 500 n_random 400 n_exploitation 100
+search n_workers 4
+search sampler startup TPESampler exploitation PartialFixedSampler(head_type) over TPESampler n_startup_trials 400
+search pruner MedianPruner n_warmup_steps 10 scope per-fold running-mean AUROC
+search screening_active True source study run_record and search_space user-attrs of hpo_v2_seed0
+search_cohort n_targets 15
+search_cohort targets O15379,O60760,O75530,P10275,P10636,P14902,P43490,P49840,P50750,Q06124,Q14004,Q5S007,Q96SW2,Q9NWZ3,Q9Y2I7
+screening active True n_targets 15 full_cohort_n 61 rule a uniform sample without replacement of the requested size from the sorted primary cohort under RandomState(CANONICAL[0]), the canonical seed
+screening stage_scale screening objective is not on the suite reference scale (single-seed, selection-biased LOTO AUROC over the screening subset); the validation stage (experiments/hpo_validate.py, the top configurations over the full 61-target cohort at the ten canonical seeds) is the comparable scale
+trial_states pooled COMPLETE=990,PRUNED=10
+trial_states seed0 COMPLETE=494,PRUNED=6
+trial_states seed1 COMPLETE=496,PRUNED=4
+population all_completed_pooled n 990 mean 0.6038 sd 0.0422 max 0.7043
+population all_completed_seed0 n 494 mean 0.6017 sd 0.0404 max 0.7043
+population all_completed_seed1 n 496 mean 0.606 sd 0.0437 max 0.6934
+population random_phase_completed n 800 mean 0.5998 sd 0.0423 max 0.7043
+population exploitation_phase_completed n 190 mean 0.621 sd 0.037 max 0.6924
+population random_phase_candidates_above_0.55 n 714 mean 0.6096 sd 0.0319 max 0.7043
+max_over_trials_inflation population random_phase_completed n 800 inflation_max_above_mean 0.1045 expected_max 0.1546 reference Cawley & Talbot 2010, JMLR 11:2079-2107
+completed_trials 990 population all_completed_pooled auroc_mean 0.6038 auroc_max 0.7043 auroc_std 0.0422
+best_auroc 0.7043 population all_completed_pooled
+best_config head_type=attention,mol_encoder=morgan_2048_r2,prot_encoder=esm2_150M,warhead_transfer=True,fragment_mode=none,e3_onehot=True,rdkit_desc=True,admet_features=False,normalize=False,ternary_attention=True
+head attention n_trials 246 mean_auroc 0.6064 max_auroc 0.7043 median_auroc 0.6117
+head mlp n_trials 254 mean_auroc 0.5962 max_auroc 0.6888 median_auroc 0.6021
+head rf n_trials 261 mean_auroc 0.6092 max_auroc 0.678 median_auroc 0.6135
+head xgboost n_trials 229 mean_auroc 0.6036 max_auroc 0.6744 median_auroc 0.6068
+flag warhead_transfer n_on 541 n_off 449 mean_auroc_on 0.6123 mean_auroc_off 0.5937 delta_on_minus_off 0.0186
+flag e3_onehot n_on 495 n_off 495 mean_auroc_on 0.6027 mean_auroc_off 0.605 delta_on_minus_off -0.0023
+flag rdkit_desc n_on 475 n_off 515 mean_auroc_on 0.6026 mean_auroc_off 0.605 delta_on_minus_off -0.0024
+flag admet_features n_on 515 n_off 475 mean_auroc_on 0.6074 mean_auroc_off 0.6 delta_on_minus_off 0.0074
+flag normalize n_on 486 n_off 504 mean_auroc_on 0.6027 mean_auroc_off 0.6049 delta_on_minus_off -0.0022
+flag ternary_attention n_on 113 n_off 877 mean_auroc_on 0.5966 mean_auroc_off 0.6048 delta_on_minus_off -0.0082
+method optuna FanovaImportanceEvaluator
+fanova_seed 42
+full_model random-forest surrogate, out-of-bag R^2 over all searched dimensions
+databases data/hpo_rerun/hpo_v2_seed0.db,data/hpo_rerun/hpo_v2_seed1.db
+seed0 n_completed 494 full_model_r2 0.198 surrogate_n_features 90
+seed0 importance mol_encoder=0.3175 prot_encoder=0.1873 fragment_mode=0.1752 warhead_transfer=0.1346 head_type=0.1189 normalize=0.0284 rdkit_desc=0.0149 e3_onehot=0.0129 admet_features=0.0104 structure_block=0.0 objective=0.0 encoder_mode=0.0
+seed0 ranking mol_encoder,prot_encoder,fragment_mode,warhead_transfer,head_type,normalize,rdkit_desc,e3_onehot,admet_features,structure_block,objective,encoder_mode
+seed1 n_completed 496 full_model_r2 0.3081 surrogate_n_features 90
+seed1 importance mol_encoder=0.4681 fragment_mode=0.1933 prot_encoder=0.145 head_type=0.108 warhead_transfer=0.0415 admet_features=0.0154 e3_onehot=0.013 normalize=0.0083 rdkit_desc=0.0075 structure_block=0.0 objective=0.0 encoder_mode=0.0
+seed1 ranking mol_encoder,fragment_mode,prot_encoder,head_type,warhead_transfer,admet_features,e3_onehot,normalize,rdkit_desc,structure_block,objective,encoder_mode
+consensus importance mol_encoder=0.3928 fragment_mode=0.1842 prot_encoder=0.1661 head_type=0.1134 warhead_transfer=0.0881 normalize=0.0184 e3_onehot=0.0129 admet_features=0.0129 rdkit_desc=0.0112 encoder_mode=0.0 objective=0.0 structure_block=0.0
+consensus ranking mol_encoder,fragment_mode,prot_encoder,head_type,warhead_transfer,normalize,e3_onehot,admet_features,rdkit_desc,encoder_mode,objective,structure_block
+stable_ordering mol_encoder fragment_mode
+stable_ordering mol_encoder prot_encoder
+stable_ordering mol_encoder head_type
+stable_ordering mol_encoder warhead_transfer
+stable_ordering mol_encoder normalize
+stable_ordering mol_encoder e3_onehot
+stable_ordering mol_encoder admet_features
+stable_ordering mol_encoder rdkit_desc
+stable_ordering mol_encoder encoder_mode
+stable_ordering mol_encoder objective
+stable_ordering mol_encoder structure_block
+stable_ordering fragment_mode head_type
+stable_ordering fragment_mode warhead_transfer
+stable_ordering fragment_mode normalize
+stable_ordering fragment_mode e3_onehot
+stable_ordering fragment_mode admet_features
+stable_ordering fragment_mode rdkit_desc
+stable_ordering fragment_mode encoder_mode
+stable_ordering fragment_mode objective
+stable_ordering fragment_mode structure_block
+stable_ordering prot_encoder head_type
+stable_ordering prot_encoder warhead_transfer
+stable_ordering prot_encoder normalize
+stable_ordering prot_encoder e3_onehot
+stable_ordering prot_encoder admet_features
+stable_ordering prot_encoder rdkit_desc
+stable_ordering prot_encoder encoder_mode
+stable_ordering prot_encoder objective
+stable_ordering prot_encoder structure_block
+stable_ordering head_type normalize
+stable_ordering head_type e3_onehot
+stable_ordering head_type admet_features
+stable_ordering head_type rdkit_desc
+stable_ordering head_type encoder_mode
+stable_ordering head_type objective
+stable_ordering head_type structure_block
+stable_ordering warhead_transfer normalize
+stable_ordering warhead_transfer e3_onehot
+stable_ordering warhead_transfer admet_features
+stable_ordering warhead_transfer rdkit_desc
+stable_ordering warhead_transfer encoder_mode
+stable_ordering warhead_transfer objective
+stable_ordering warhead_transfer structure_block
+stable_ordering normalize rdkit_desc
+stable_ordering normalize encoder_mode
+stable_ordering normalize objective
+stable_ordering normalize structure_block
+stable_ordering e3_onehot encoder_mode
+stable_ordering e3_onehot objective
+stable_ordering e3_onehot structure_block
+stable_ordering admet_features encoder_mode
+stable_ordering admet_features objective
+stable_ordering admet_features structure_block
+stable_ordering rdkit_desc encoder_mode
+stable_ordering rdkit_desc objective
+stable_ordering rdkit_desc structure_block
+range objective categorical binary
+range encoder_mode categorical frozen
+range mol_encoder categorical morgan_1024_r2,morgan_2048_r2,maccs_167,chemberta,molformer,rdkit_200
+range fragment_mode categorical none,warhead_only,e3_only,linker_only,all_fragments
+range prot_encoder categorical none,esm2_8M,esm2_35M,esm2_150M,esm2_650M,esm2_3B,ankh_large,prostt5,prot_t5_xl
+range e3_onehot categorical True,False
+range rdkit_desc categorical True,False
+range admet_features categorical True,False
+range warhead_transfer categorical True,False
+range structure_block categorical none
+range normalize categorical True,False
+range head_type categorical rf,xgboost,mlp,attention
+range fusion categorical early_concat,two_tower_late,gated_fusion,scalar_dot_gate
+range mlp_hidden categorical 64,128,256
+range mlp_dropout float 0.0 0.5
+range mlp_lr float 0.0001 0.01
+range mlp_weight_decay float 0.0 0.01
+range mlp_epochs categorical 100,50,200
+range mlp_patience categorical 15,5,10,20
+range mlp_batch_size categorical 32,64,128
+range xgb_max_depth int 3 10
+range xgb_eta float 0.01 0.3
+range xgb_subsample float 0.5 1.0
+range xgb_colsample_bytree categorical 1.0,0.9,0.8,0.7,0.6,0.5
+range xgb_min_child_weight categorical 1,3,5,7,10
+range xgb_reg_alpha categorical 0.0,0.001,0.01,0.1,1.0,10.0
+range xgb_reg_lambda categorical 1.0,0.0,0.01,0.1,10.0
+range xgb_n_rounds categorical 100,200,300
+range rf_n_estimators categorical 100,200,500
+range rf_max_depth categorical none,6,10,15
+range rf_min_samples_leaf int 2 10
+range ternary_attention categorical True,False
+range attn_lr float 0.0001 0.01
+range attn_dropout float 0.0 0.5
+range mlp_layers int 1 3
+seeds 42,0,1,2,3,4,5,6,7,8
+n_targets 61
+n_folds 61
+cohort loto_single_accession
+min_n 10
+min_rate 0.1
+max_rate 0.9
+constituent_excluded True
+smiles_dedup True
+git_commit 0634056
+python 3.12.16
+numpy 2.5.5
+sklearn 1.9.1
+studies hpo_v2_seed0,hpo_v2_seed1
+n_configs 10 n_top 10 ordering descending search objective
+stage validation: the comparable ten-seed reference-scale stage; the search objective it is measured against is the screening stage and is not on this scale
+n_targets_evaluated 61 n_seeds 10
+rank 1 hpo_seed 0 trial 240 head attention search_objective 0.7043 macro_auroc 0.6133 search_minus_validated 0.091 target_se 0.023 mean_ap 0.608 ap_baseline_prevalence 0.46 across_seed_sd 0.0107 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 1 params objective=binary,encoder_mode=frozen,mol_encoder=morgan_2048_r2,fragment_mode=none,prot_encoder=esm2_150M,e3_onehot=True,rdkit_desc=True,admet_features=False,warhead_transfer=True,structure_block=none,normalize=False,head_type=attention,ternary_attention=True,attn_lr=0.008765680630178399,attn_dropout=0.02311320023542801
+rank 1 per_seed_macro 42=0.5941,0=0.6024,1=0.6137,2=0.6292,3=0.6176,4=0.6089,5=0.6207,6=0.6046,7=0.6233,8=0.6188
+rank 2 hpo_seed 0 trial 144 head attention search_objective 0.6948 macro_auroc 0.5947 search_minus_validated 0.1001 target_se 0.0248 mean_ap 0.5875 ap_baseline_prevalence 0.46 across_seed_sd 0.0093 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 2 params objective=binary,encoder_mode=frozen,mol_encoder=morgan_2048_r2,fragment_mode=all_fragments,prot_encoder=esm2_8M,e3_onehot=False,rdkit_desc=False,admet_features=True,warhead_transfer=False,structure_block=none,normalize=True,head_type=attention,ternary_attention=False,attn_lr=0.0007166881098308378,attn_dropout=0.04972028145779461
+rank 2 per_seed_macro 42=0.5888,0=0.5862,1=0.5886,2=0.5905,3=0.6117,4=0.6068,5=0.6033,6=0.596,7=0.5871,8=0.588
+rank 3 hpo_seed 1 trial 427 head attention search_objective 0.6924 macro_auroc 0.608 search_minus_validated 0.0844 target_se 0.0215 mean_ap 0.5964 ap_baseline_prevalence 0.46 across_seed_sd 0.0174 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 3 params objective=binary,encoder_mode=frozen,mol_encoder=morgan_1024_r2,fragment_mode=linker_only,prot_encoder=none,e3_onehot=False,rdkit_desc=True,admet_features=False,warhead_transfer=True,structure_block=none,normalize=True,head_type=attention,ternary_attention=False,attn_lr=0.005559746675875791,attn_dropout=0.45007681084365136
+rank 3 per_seed_macro 42=0.6323,0=0.6166,1=0.6128,2=0.6014,3=0.6315,4=0.5795,5=0.5901,6=0.6089,7=0.5923,8=0.6148
+rank 4 hpo_seed 1 trial 125 head attention search_objective 0.6902 macro_auroc 0.5979 search_minus_validated 0.0923 target_se 0.0276 mean_ap 0.602 ap_baseline_prevalence 0.46 across_seed_sd 0.0077 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 4 params objective=binary,encoder_mode=frozen,mol_encoder=morgan_2048_r2,fragment_mode=none,prot_encoder=esm2_3B,e3_onehot=True,rdkit_desc=True,admet_features=False,warhead_transfer=True,structure_block=none,normalize=False,head_type=attention,ternary_attention=True,attn_lr=0.0007560139556941522,attn_dropout=0.1373966142344144
+rank 4 per_seed_macro 42=0.6001,0=0.5823,1=0.5998,2=0.5987,3=0.612,4=0.591,5=0.597,6=0.5952,7=0.6001,8=0.6031
+rank 5 hpo_seed 1 trial 87 head attention search_objective 0.6891 macro_auroc 0.5946 search_minus_validated 0.0945 target_se 0.0265 mean_ap 0.5928 ap_baseline_prevalence 0.46 across_seed_sd 0.0118 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 5 params objective=binary,encoder_mode=frozen,mol_encoder=morgan_2048_r2,fragment_mode=warhead_only,prot_encoder=esm2_8M,e3_onehot=True,rdkit_desc=False,admet_features=False,warhead_transfer=False,structure_block=none,normalize=False,head_type=attention,ternary_attention=True,attn_lr=0.0022996920043090153,attn_dropout=0.42427264246213114
+rank 5 per_seed_macro 42=0.5894,0=0.5759,1=0.6019,2=0.5827,3=0.6195,4=0.5933,5=0.5912,6=0.5927,7=0.6003,8=0.5987
+rank 6 hpo_seed 0 trial 51 head mlp search_objective 0.6888 macro_auroc 0.5696 search_minus_validated 0.1192 target_se 0.0237 mean_ap 0.5707 ap_baseline_prevalence 0.46 across_seed_sd 0.0107 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 6 params objective=binary,encoder_mode=frozen,mol_encoder=maccs_167,fragment_mode=all_fragments,prot_encoder=esm2_35M,e3_onehot=True,rdkit_desc=True,admet_features=True,warhead_transfer=True,structure_block=none,normalize=False,head_type=mlp,fusion=scalar_dot_gate,mlp_hidden=128,mlp_dropout=0.13562603838093207,mlp_lr=0.0006420745873584749,mlp_weight_decay=0.003998121400093308,mlp_epochs=200,mlp_patience=15,mlp_batch_size=64
+rank 6 per_seed_macro 42=0.5702,0=0.5703,1=0.5767,2=0.5501,3=0.5607,4=0.5809,5=0.5794,6=0.5702,7=0.5804,8=0.5566
+rank 7 hpo_seed 1 trial 478 head mlp search_objective 0.6868 macro_auroc 0.5573 search_minus_validated 0.1295 target_se 0.0235 mean_ap 0.562 ap_baseline_prevalence 0.46 across_seed_sd 0.0067 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 7 params objective=binary,encoder_mode=frozen,mol_encoder=rdkit_200,fragment_mode=all_fragments,prot_encoder=none,e3_onehot=False,rdkit_desc=True,admet_features=False,warhead_transfer=False,structure_block=none,normalize=False,head_type=mlp,mlp_hidden=64,mlp_dropout=0.06665878462621722,mlp_lr=0.0002816459042002313,mlp_weight_decay=0.007686418052926613,mlp_epochs=200,mlp_patience=20,mlp_batch_size=128,mlp_layers=1
+rank 7 per_seed_macro 42=0.5557,0=0.5612,1=0.5575,2=0.5588,3=0.5553,4=0.5644,5=0.5627,6=0.5458,7=0.5651,8=0.5468
+rank 8 hpo_seed 0 trial 491 head attention search_objective 0.6853 macro_auroc 0.6145 search_minus_validated 0.0708 target_se 0.0247 mean_ap 0.6042 ap_baseline_prevalence 0.46 across_seed_sd 0.0066 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 8 params objective=binary,encoder_mode=frozen,mol_encoder=maccs_167,fragment_mode=e3_only,prot_encoder=none,e3_onehot=False,rdkit_desc=False,admet_features=True,warhead_transfer=True,structure_block=none,normalize=False,head_type=attention,ternary_attention=False,attn_lr=0.000986625366271288,attn_dropout=0.4116040193867635
+rank 8 per_seed_macro 42=0.6228,0=0.6178,1=0.6121,2=0.6052,3=0.6228,4=0.6145,5=0.6099,6=0.6226,7=0.6081,8=0.6092
+rank 9 hpo_seed 0 trial 3 head mlp search_objective 0.678 macro_auroc 0.5768 search_minus_validated 0.1012 target_se 0.0226 mean_ap 0.5822 ap_baseline_prevalence 0.46 across_seed_sd 0.006 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 9 params objective=binary,encoder_mode=frozen,mol_encoder=maccs_167,fragment_mode=all_fragments,prot_encoder=esm2_3B,e3_onehot=True,rdkit_desc=True,admet_features=False,warhead_transfer=True,structure_block=none,normalize=False,head_type=mlp,fusion=gated_fusion,mlp_hidden=256,mlp_dropout=0.25000418058510837,mlp_lr=0.006012292872324015,mlp_weight_decay=0.003416136526711097,mlp_epochs=100,mlp_patience=10,mlp_batch_size=128
+rank 9 per_seed_macro 42=0.5731,0=0.5725,1=0.5709,2=0.5763,3=0.5751,4=0.5853,5=0.5743,6=0.5875,7=0.5822,8=0.5711
+rank 10 hpo_seed 1 trial 360 head attention search_objective 0.6767 macro_auroc 0.5974 search_minus_validated 0.0793 target_se 0.0267 mean_ap 0.5926 ap_baseline_prevalence 0.46 across_seed_sd 0.0155 n_targets_evaluated 61 n_seeds 10 n_targets 61
+rank 10 params objective=binary,encoder_mode=frozen,mol_encoder=morgan_2048_r2,fragment_mode=warhead_only,prot_encoder=esm2_35M,e3_onehot=True,rdkit_desc=False,admet_features=True,warhead_transfer=True,structure_block=none,normalize=True,head_type=attention,ternary_attention=False,attn_lr=0.003635843023896096,attn_dropout=0.4506937259222665
+rank 10 per_seed_macro 42=0.5844,0=0.5783,1=0.5973,2=0.6077,3=0.6127,4=0.6031,5=0.5721,6=0.6222,7=0.5955,8=0.6006
+selection_induced_optimism selection-induced optimism (the winner's curse): the search objective, a maximum selected over many single-seed trials, inflated above the honest validated value re-evaluated over the full cohort at the ten canonical seeds
+selection_induced_optimism mean_search_minus_validated 0.0962 n_configs 10 empirical_counterpart_of the closed-form maximum-over-trials anchor sqrt(2 ln n) * sd reported over the random phase by experiments/hpo_trials.py reference Cawley & Talbot 2010, JMLR 11:2079-2107
+equivalence_verdict absent: the search objective is single-seed, selection-biased and scored on 61 targets, so an interval-based equivalence test is not computed

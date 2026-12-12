@@ -107,8 +107,8 @@ with `--hpo-dir` (the rendered document states which directory and studies it us
 reachable only under `--enable-encoder-finetune`.
 
 The search runs in two stages. The screening stage is an affordable budget of two
-studies of 1000 trials each, 750 of them random; this budget is declared once as
-`N_TRIALS` (1000) and `N_RANDOM` (750) in `experiments/hpo_search.py`, which the
+studies of 500 trials each, 400 of them random; this budget is declared once as
+`N_TRIALS` (500) and `N_RANDOM` (400) in `experiments/hpo_search.py`, which the
 command-line defaults (`--n-trials`, `--n-random`) and the study manifest both read,
 so they cannot diverge. Passing
 `--screening-targets 15` scores each trial on a deterministic, recorded subset of the

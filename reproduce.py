@@ -638,7 +638,24 @@ def block_supplementary():
 def _hpo_trials():
     d = g(f'{R}/hpo_trials.json'); meta(d)
     w(f'hpo_dir {d["_meta"]["hpo_dir"]}')
-    w('studies ' + ','.join(os.path.basename(s) for s in d['_meta']['sources']))
+    w('studies_present ' + ','.join(os.path.basename(s) for s in d['_meta']['sources']))
+    for ab in d['absent_studies']:
+        w(f'study seed{ab["seed"]} absent: {ab["reason"]}')
+    sd = d['search_description']; oc = sd['objective_cohort']
+    w(f'search objective_cohort n_targets {oc["n_targets"]} n_folds {oc["n_folds"]} '
+      f'n_folds_dropped {oc["n_folds_dropped"]} definition {oc["definition"]}')
+    w(f'search seeds_per_trial {sd["seeds_per_trial"]["value"]} '
+      f'source {sd["seeds_per_trial"]["source"]}')
+    b = sd['budget']
+    w(f'search budget n_trials {b["n_trials"]} n_random {b["n_random"]} '
+      f'n_exploitation {b["n_exploitation"]}')
+    w(f'search n_workers {sd["n_workers"]}')
+    sm = sd['sampler']
+    w(f'search sampler startup {sm["startup"]} exploitation {sm["exploitation"]} '
+      f'n_startup_trials {sm["n_startup_trials"]}')
+    pr = sd['pruner']
+    w(f'search pruner {pr["name"]} n_warmup_steps {pr["n_warmup_steps"]} scope {pr["scope"]}')
+    w(f'search screening_active {sd["screening_active"]} source {sd["source"]}')
     sc = d['search_cohort']
     w(f'search_cohort n_targets {sc["n_targets"]}')
     w('search_cohort targets ' + ','.join(sc['targets']))
@@ -650,9 +667,25 @@ def _hpo_trials():
     else:
         w('screening absent: this study predates the screening-stage manifest field; '
           'rerun the search to record it')
-    w(f'n_trials {d["n_trials"]} auroc_mean {v(d["auroc_mean"])} '
-      f'auroc_max {v(d["auroc_max"])} auroc_std {v(d["auroc_std"])}')
-    w(f'best_auroc {v(d["best_auroc"])}')
+    for scope, c in d['state_counts'].items():
+        w(f'trial_states {scope} ' + ','.join(f'{k}={x}' for k, x in c.items()))
+    for p in d['trial_population']:
+        if p.get('absent'):
+            w(f'population {p["population"]} absent: {p["reason"]}')
+        else:
+            w(f'population {p["population"]} n {p["n"]} mean {v(p["mean"])} '
+              f'sd {v(p["sd"])} max {v(p["max"])}')
+    mo = d['max_over_trials']
+    if mo.get('absent'):
+        w(f'max_over_trials_inflation absent: {mo["reason"]}')
+    else:
+        w(f'max_over_trials_inflation population {mo["population"]} n {mo["n"]} '
+          f'inflation_max_above_mean {v(mo["inflation_max_above_mean"])} '
+          f'expected_max {v(mo["expected_max"])} reference {mo["reference"]}')
+    w(f'completed_trials {d["n_completed"]} population {d["population_of_auroc_stats"]} '
+      f'auroc_mean {v(d["auroc_mean"])} auroc_max {v(d["auroc_max"])} '
+      f'auroc_std {v(d["auroc_std"])}')
+    w(f'best_auroc {v(d["best_auroc"])} population {d["best_population"]}')
     w('best_config ' + ','.join(f'{k}={x}' for k, x in d['best_config'].items()))
     for h, c in d['per_head'].items():
         w(f'head {h} n_trials {c["n_trials"]} mean_auroc {v(c["mean_auroc"])} '
@@ -668,6 +701,8 @@ def _hpo_fanova():
     w(f'method {m["method"]}'); w(f'fanova_seed {m["fanova_seed"]}')
     w(f'full_model {m["full_model"]}')
     w('databases ' + ','.join(m['databases']))
+    for ab in d.get('absent_studies', []):
+        w(f'study seed{ab["seed"]} absent: {ab["reason"]}')
     for st, r in d['per_study'].items():
         w(f'{st} n_completed {r["n_completed"]} full_model_r2 {v(r["full_model_r2"])} '
           f'surrogate_n_features {r["surrogate_n_features"]}')
@@ -685,15 +720,21 @@ def _hpo_fanova():
         else: w(f'range {k} {r["type"]}')
 
 def _hpo_validate():
-    d = g(f'{R}/hpo_validate.json'); meta(d)
+    d = g(f'{R}/hpo_validate.json')
+    if d.get('absent'):
+        w(f'hpo_validate absent: {d["reason"]}'); return
+    meta(d)
     w('studies ' + ','.join(d['studies']))
+    for ab in d.get('absent_studies', []):
+        w(f'study seed{ab["seed"]} absent: {ab["reason"]}')
     w(f'n_configs {d["n_configs"]} n_top {d.get("n_top")} ordering {d.get("ordering")}')
     w(f'stage {d.get("stage")}')
     w(f'n_targets_evaluated {d.get("n_targets_evaluated")} n_seeds {d.get("n_seeds")}')
     for c in d['configs']:
         w(f'rank {c["rank"]} hpo_seed {c["hpo_seed"]} trial {c["trial_number"]} '
           f'head {c["head_type"]} search_objective {v(c["search_objective"])} '
-          f'macro_auroc {v(c["macro_auroc"])} target_se {v(c["target_se"])} '
+          f'macro_auroc {v(c["macro_auroc"])} search_minus_validated {v(c["search_minus_validated"])} '
+          f'target_se {v(c["target_se"])} '
           f'mean_ap {v(c["mean_ap"])} ap_baseline_prevalence {ap_baseline("primary")} '
           f'across_seed_sd {v(c["seed_sd"])} '
           f'n_targets_evaluated {c.get("n_targets_evaluated")} n_seeds {c.get("n_seeds")} '
@@ -701,6 +742,11 @@ def _hpo_validate():
         w(f'rank {c["rank"]} params ' + ','.join(f'{k}={x}' for k, x in c['params'].items()))
         w(f'rank {c["rank"]} per_seed_macro '
           + ','.join(f'{k}={v(x)}' for k, x in c['per_seed_macro'].items()))
+    o = d['selection_induced_optimism']
+    w(f'selection_induced_optimism {o["name"]}')
+    w(f'selection_induced_optimism mean_search_minus_validated '
+      f'{v(o["mean_search_minus_validated"])} n_configs {o["n_configs"]} '
+      f'empirical_counterpart_of {o["empirical_counterpart_of"]} reference {o["reference"]}')
 
 def block_hpo():
     head('3', 'hyperparameter search and selection bias: the trial population, the '

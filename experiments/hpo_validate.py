@@ -8,8 +8,12 @@ search objective. Each configuration is re-evaluated on the primary 61-fold coho
 reconstructing its features and prediction head with experiments/hpo_search.py. The
 artefact records the seeds, the cohort, the number of configurations, and for each
 configuration its search objective (the primary-cohort LOTO AUROC over 61 targets it
-was selected on) and its validated value on the primary cohort, in the schema the
-engine emits. The search objective is a single-seed, selection-biased point estimate
+was selected on), its validated value on the primary cohort in the schema the engine
+emits, and their difference, with the mean difference over the validated set recorded
+as the selection-induced optimism (the winner's curse): the direct empirical
+counterpart of the closed-form max-over-trials anchor in experiments/hpo_trials.py. A
+host without a CUDA device records the stage as an absence with its reason rather than
+a number. The search objective is a single-seed, selection-biased point estimate
 and is not comparable with the suite's ten-seed reference value; the validated value
 here, re-evaluated at the ten canonical seeds in the engine schema, is the comparable
 stage.
@@ -91,15 +95,17 @@ class FixedTrial:
 
 
 def load_trials():
-    """Completed trials across the two deposited studies; a missing database is
-    reported by name."""
-    trials = []
+    """Completed trials across the declared studies present in the directory; a
+    declared study the search has not yet created is recorded as an absence with
+    its reason, over the studies that are present."""
+    trials, absent = [], []
     for s in SEEDS_SEARCHED:
         db = DB.format(s)
         if not os.path.exists(db):
-            raise FileNotFoundError(
-                f'{db} is absent. The HPO validator reads the two deposited '
-                f'studies hpo_v2_seed{SEEDS_SEARCHED}; it cannot rerun the search.')
+            absent.append(dict(seed=int(s), db=db,
+                               reason='study database absent in the directory: the '
+                                      'search has not created this study yet'))
+            continue
         study = optuna.load_study(study_name=f'hpo_v2_seed{s}',
                                   storage=f'sqlite:///{db}')
         for t in study.trials:
@@ -107,7 +113,11 @@ def load_trials():
                 trials.append(dict(hpo_seed=s, trial_number=t.number,
                                    search_objective=float(t.value),
                                    params=dict(t.params)))
-    return trials
+    if not trials:
+        raise FileNotFoundError(
+            f'no completed trial is present under {HPO_DIR} across hpo_v2_seed'
+            f'{tuple(SEEDS_SEARCHED)}; the HPO validator has nothing to validate')
+    return trials, absent
 
 
 def top_configs(trials, n=N_TOP):
@@ -189,10 +199,17 @@ def main():
     c = load()
     folds = [t for t in c['cohort'] if usable(t, c)]
     if not torch.cuda.is_available():
-        raise RuntimeError('a GPU is required; torch reports no CUDA device')
+        # validation re-trains each configuration, so a host without CUDA records the absence by name rather than a fabricated number
+        json.dump(dict(experiment='hpo_validate', absent=True,
+                       reason='a CUDA device is required: the validation stage re-trains '
+                              'each top configuration over the primary cohort at the ten '
+                              'canonical seeds, and torch reports no CUDA device'),
+                  open(OUT, 'w'), indent=1)
+        print('hpo_validate recorded absent: no CUDA device', file=sys.stderr)
+        return
     device = torch.device('cuda')
 
-    trials = load_trials()
+    trials, absent_studies = load_trials()
     configs = top_configs(trials)
     check_matrices(configs)
 
@@ -203,10 +220,24 @@ def main():
             rank=rank, hpo_seed=cfg['hpo_seed'], trial_number=cfg['trial_number'],
             head_type=cfg['params'].get('head_type'),
             search_objective=round(cfg['search_objective'], 4),
-            validated_auroc=res['macro_auroc'], params=cfg['params'], **res))
+            validated_auroc=res['macro_auroc'],
+            search_minus_validated=round(cfg['search_objective'] - res['macro_auroc'], 4),
+            params=cfg['params'], **res))
         print(f'  config {rank}/{len(configs)} ({cfg["params"].get("head_type")}): '
               f'search {cfg["search_objective"]:.4f} -> validated '
               f'{res["macro_auroc"]:.4f}', file=sys.stderr)
+
+    # the empirical counterpart of the closed-form max-over-trials anchor in hpo_trials
+    diffs = [oc['search_minus_validated'] for oc in out_configs]
+    selection_induced_optimism = dict(
+        name="selection-induced optimism (the winner's curse): the search objective, a "
+             'maximum selected over many single-seed trials, inflated above the honest '
+             'validated value re-evaluated over the full cohort at the ten canonical seeds',
+        mean_search_minus_validated=round(float(np.mean(diffs)), 4) if diffs else None,
+        n_configs=len(diffs),
+        empirical_counterpart_of='the closed-form maximum-over-trials anchor '
+            'sqrt(2 ln n) * sd reported over the random phase by experiments/hpo_trials.py',
+        reference='Cawley & Talbot 2010, JMLR 11:2079-2107')
 
     res = dict(experiment='hpo_validate',
                studies=[f'hpo_v2_seed{s}' for s in SEEDS_SEARCHED],
@@ -214,7 +245,9 @@ def main():
                stage='validation: the comparable ten-seed reference-scale stage; the search '
                      'objective it is measured against is the screening stage and is not on this scale',
                n_targets_evaluated=len(folds), n_seeds=len(seeds),
+               absent_studies=absent_studies,
                configs=out_configs,
+               selection_induced_optimism=selection_induced_optimism,
                _meta={**meta(c, seeds, n_folds=len(folds)), **versions(),
                       'supported_mol_encoders': sorted(SUPPORTED_MOL),
                       'supported_prot_encoders': sorted(SUPPORTED_PROT)})

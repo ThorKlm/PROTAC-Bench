@@ -54,8 +54,8 @@ optuna.logging.set_verbosity(optuna.logging.WARNING)
 EMB_DIR = 'data/embeddings'
 NJOBS = int(os.environ.get('PB_NJOBS', 24))  # worker count, as src/engine.py
 # the trial budget per study, declared once here; the CLI default, the manifest and the analysis all read it
-N_TRIALS = 1000
-N_RANDOM = 750  # random-startup trials per study
+N_TRIALS = 500
+N_RANDOM = 400  # random-startup trials per study
 
 # encoder -> embedding matrix file. Molecule matrices are one row per corpus row;
 # protein matrices are one row per target, keyed by target_ids.npy.

@@ -14,7 +14,8 @@ artefact also records, per study, the full-model coefficient of determination of
 a random-forest surrogate regressing the objective on all searched dimensions --
 which is well defined -- and the importance orderings that hold across both
 studies. The declared search ranges are recorded alongside the attributions. A
-missing database raises by name. Written to results/hpo_fanova.json.
+declared study the search has not yet created is recorded as an absence with its
+reason, over the studies that are present. Written to results/hpo_fanova.json.
 """
 import itertools, json, os, sys
 import numpy as np, pandas as pd
@@ -42,13 +43,11 @@ FANOVA_SEED = 42
 SURROGATE_SEED = 0
 
 
-def _require(seed):
+def _present(seed):
+    """A declared study present in the directory, or None so the caller records its
+    absence by name (the live search may not have created it yet)."""
     db = DB.format(seed)
-    if not os.path.exists(db):
-        raise FileNotFoundError(
-            f'{db} is absent. fANOVA is computed over the two deposited studies '
-            f'hpo_v2_seed{SEEDS}; it cannot rerun the search to regenerate one.')
-    return db
+    return db if os.path.exists(db) else None
 
 
 def _range(dist):
@@ -121,9 +120,19 @@ def consensus(importances):
 
 def main():
     os.makedirs('results', exist_ok=True)
-    studies = {s: optuna.load_study(study_name=f'hpo_v2_seed{s}',
-                                    storage=f'sqlite:///{_require(s)}')
-               for s in SEEDS}
+    studies, absent = {}, []
+    for s in SEEDS:
+        db = _present(s)
+        if db is None:
+            absent.append(dict(seed=int(s), db=DB.format(s),
+                               reason='study database absent in the directory: the '
+                                      'search has not created this study yet'))
+            continue
+        studies[s] = optuna.load_study(study_name=f'hpo_v2_seed{s}',
+                                       storage=f'sqlite:///{db}')
+    if not studies:
+        raise FileNotFoundError(f'no declared study (hpo_v2_seed{tuple(SEEDS)}) is '
+                                f'present under {HPO_DIR}; fANOVA has nothing to read')
     evaluator = FanovaImportanceEvaluator(seed=FANOVA_SEED)
 
     per_study, importances = {}, {}
@@ -143,13 +152,14 @@ def main():
 
     res = dict(experiment='hpo_fanova',
                per_study=per_study,
+               absent_studies=absent,
                consensus=consensus(importances),
                parameter_ranges=declared_ranges(studies.values()),
                _meta=dict(method='optuna FanovaImportanceEvaluator',
                           fanova_seed=FANOVA_SEED,
                           full_model='random-forest surrogate, out-of-bag R^2 over '
                                      'all searched dimensions',
-                          databases=[DB.format(s) for s in SEEDS], **versions()))
+                          databases=[DB.format(s) for s in studies], **versions()))
     json.dump(res, open(OUT, 'w'), indent=1, default=str)
     print('wrote', OUT, file=sys.stderr)
 

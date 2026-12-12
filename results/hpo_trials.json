@@ -1,0 +1,449 @@
+{
+ "n_completed": 990,
+ "population_of_auroc_stats": "all_completed_pooled",
+ "auroc_mean": 0.6038,
+ "auroc_max": 0.7043,
+ "auroc_std": 0.0422,
+ "best_auroc": 0.7043,
+ "best_population": "all_completed_pooled",
+ "best_config": {
+  "head_type": "attention",
+  "mol_encoder": "morgan_2048_r2",
+  "prot_encoder": "esm2_150M",
+  "warhead_transfer": "True",
+  "fragment_mode": "none",
+  "e3_onehot": "True",
+  "rdkit_desc": "True",
+  "admet_features": "False",
+  "normalize": "False",
+  "ternary_attention": true
+ },
+ "state_counts": {
+  "pooled": {
+   "COMPLETE": 990,
+   "PRUNED": 10
+  },
+  "seed0": {
+   "COMPLETE": 494,
+   "PRUNED": 6
+  },
+  "seed1": {
+   "COMPLETE": 496,
+   "PRUNED": 4
+  }
+ },
+ "absent_studies": [],
+ "trial_population": [
+  {
+   "population": "all_completed_pooled",
+   "n": 990,
+   "mean": 0.6038,
+   "sd": 0.0422,
+   "max": 0.7043
+  },
+  {
+   "population": "all_completed_seed0",
+   "n": 494,
+   "mean": 0.6017,
+   "sd": 0.0404,
+   "max": 0.7043
+  },
+  {
+   "population": "all_completed_seed1",
+   "n": 496,
+   "mean": 0.606,
+   "sd": 0.0437,
+   "max": 0.6934
+  },
+  {
+   "population": "random_phase_completed",
+   "n": 800,
+   "mean": 0.5998,
+   "sd": 0.0423,
+   "max": 0.7043
+  },
+  {
+   "population": "exploitation_phase_completed",
+   "n": 190,
+   "mean": 0.621,
+   "sd": 0.037,
+   "max": 0.6924
+  },
+  {
+   "population": "random_phase_candidates_above_0.55",
+   "n": 714,
+   "mean": 0.6096,
+   "sd": 0.0319,
+   "max": 0.7043
+  }
+ ],
+ "max_over_trials": {
+  "population": "random_phase_completed",
+  "n": 800,
+  "mean": 0.5998,
+  "sd": 0.0423,
+  "max": 0.7043,
+  "inflation_max_above_mean": 0.1045,
+  "expected_max": 0.1546,
+  "reference": "Cawley & Talbot 2010, JMLR 11:2079-2107"
+ },
+ "per_head": {
+  "attention": {
+   "n_trials": 246,
+   "mean_auroc": 0.6064,
+   "max_auroc": 0.7043,
+   "median_auroc": 0.6117
+  },
+  "mlp": {
+   "n_trials": 254,
+   "mean_auroc": 0.5962,
+   "max_auroc": 0.6888,
+   "median_auroc": 0.6021
+  },
+  "rf": {
+   "n_trials": 261,
+   "mean_auroc": 0.6092,
+   "max_auroc": 0.678,
+   "median_auroc": 0.6135
+  },
+  "xgboost": {
+   "n_trials": 229,
+   "mean_auroc": 0.6036,
+   "max_auroc": 0.6744,
+   "median_auroc": 0.6068
+  }
+ },
+ "flag_marginals": {
+  "warhead_transfer": {
+   "n_on": 541,
+   "n_off": 449,
+   "frac_on": 0.5465,
+   "frac_on_top50": 0.7,
+   "mean_auroc_on": 0.6123,
+   "mean_auroc_off": 0.5937,
+   "delta_on_minus_off": 0.0186
+  },
+  "e3_onehot": {
+   "n_on": 495,
+   "n_off": 495,
+   "frac_on": 0.5,
+   "frac_on_top50": 0.44,
+   "mean_auroc_on": 0.6027,
+   "mean_auroc_off": 0.605,
+   "delta_on_minus_off": -0.0023
+  },
+  "rdkit_desc": {
+   "n_on": 475,
+   "n_off": 515,
+   "frac_on": 0.4798,
+   "frac_on_top50": 0.38,
+   "mean_auroc_on": 0.6026,
+   "mean_auroc_off": 0.605,
+   "delta_on_minus_off": -0.0024
+  },
+  "admet_features": {
+   "n_on": 515,
+   "n_off": 475,
+   "frac_on": 0.5202,
+   "frac_on_top50": 0.64,
+   "mean_auroc_on": 0.6074,
+   "mean_auroc_off": 0.6,
+   "delta_on_minus_off": 0.0074
+  },
+  "normalize": {
+   "n_on": 486,
+   "n_off": 504,
+   "frac_on": 0.4909,
+   "frac_on_top50": 0.46,
+   "mean_auroc_on": 0.6027,
+   "mean_auroc_off": 0.6049,
+   "delta_on_minus_off": -0.0022
+  },
+  "ternary_attention": {
+   "n_on": 113,
+   "n_off": 877,
+   "frac_on": 0.1141,
+   "frac_on_top50": 0.14,
+   "mean_auroc_on": 0.5966,
+   "mean_auroc_off": 0.6048,
+   "delta_on_minus_off": -0.0082
+  }
+ },
+ "top_configs": [
+  {
+   "auroc": 0.7043,
+   "seed": 0,
+   "phase": "random",
+   "head_type": "attention",
+   "mol_encoder": "morgan_2048_r2",
+   "prot_encoder": "esm2_150M",
+   "warhead_transfer": true,
+   "fragment_mode": "none",
+   "e3_onehot": true,
+   "rdkit_desc": true,
+   "admet_features": false,
+   "normalize": false,
+   "ternary_attention": true
+  },
+  {
+   "auroc": 0.6948,
+   "seed": 0,
+   "phase": "random",
+   "head_type": "attention",
+   "mol_encoder": "morgan_2048_r2",
+   "prot_encoder": "esm2_8M",
+   "warhead_transfer": false,
+   "fragment_mode": "all_fragments",
+   "e3_onehot": false,
+   "rdkit_desc": false,
+   "admet_features": true,
+   "normalize": true,
+   "ternary_attention": false
+  },
+  {
+   "auroc": 0.6934,
+   "seed": 1,
+   "phase": "random",
+   "head_type": "attention",
+   "mol_encoder": "morgan_2048_r2",
+   "prot_encoder": "prostt5",
+   "warhead_transfer": false,
+   "fragment_mode": "linker_only",
+   "e3_onehot": false,
+   "rdkit_desc": false,
+   "admet_features": false,
+   "normalize": false,
+   "ternary_attention": false
+  },
+  {
+   "auroc": 0.6924,
+   "seed": 1,
+   "phase": "exploit",
+   "head_type": "attention",
+   "mol_encoder": "morgan_1024_r2",
+   "prot_encoder": "none",
+   "warhead_transfer": true,
+   "fragment_mode": "linker_only",
+   "e3_onehot": false,
+   "rdkit_desc": true,
+   "admet_features": false,
+   "normalize": true,
+   "ternary_attention": false
+  },
+  {
+   "auroc": 0.6902,
+   "seed": 1,
+   "phase": "random",
+   "head_type": "attention",
+   "mol_encoder": "morgan_2048_r2",
+   "prot_encoder": "esm2_3B",
+   "warhead_transfer": true,
+   "fragment_mode": "none",
+   "e3_onehot": true,
+   "rdkit_desc": true,
+   "admet_features": false,
+   "normalize": false,
+   "ternary_attention": true
+  },
+  {
+   "auroc": 0.6891,
+   "seed": 1,
+   "phase": "random",
+   "head_type": "attention",
+   "mol_encoder": "morgan_2048_r2",
+   "prot_encoder": "esm2_8M",
+   "warhead_transfer": false,
+   "fragment_mode": "warhead_only",
+   "e3_onehot": true,
+   "rdkit_desc": false,
+   "admet_features": false,
+   "normalize": false,
+   "ternary_attention": true
+  },
+  {
+   "auroc": 0.6888,
+   "seed": 0,
+   "phase": "random",
+   "head_type": "mlp",
+   "mol_encoder": "maccs_167",
+   "prot_encoder": "esm2_35M",
+   "warhead_transfer": true,
+   "fragment_mode": "all_fragments",
+   "e3_onehot": true,
+   "rdkit_desc": true,
+   "admet_features": true,
+   "normalize": false,
+   "ternary_attention": null
+  },
+  {
+   "auroc": 0.6868,
+   "seed": 1,
+   "phase": "exploit",
+   "head_type": "mlp",
+   "mol_encoder": "rdkit_200",
+   "prot_encoder": "none",
+   "warhead_transfer": false,
+   "fragment_mode": "all_fragments",
+   "e3_onehot": false,
+   "rdkit_desc": true,
+   "admet_features": false,
+   "normalize": false,
+   "ternary_attention": null
+  },
+  {
+   "auroc": 0.6857,
+   "seed": 1,
+   "phase": "random",
+   "head_type": "attention",
+   "mol_encoder": "morgan_2048_r2",
+   "prot_encoder": "prostt5",
+   "warhead_transfer": true,
+   "fragment_mode": "all_fragments",
+   "e3_onehot": false,
+   "rdkit_desc": false,
+   "admet_features": true,
+   "normalize": false,
+   "ternary_attention": true
+  },
+  {
+   "auroc": 0.6853,
+   "seed": 0,
+   "phase": "exploit",
+   "head_type": "attention",
+   "mol_encoder": "maccs_167",
+   "prot_encoder": "none",
+   "warhead_transfer": true,
+   "fragment_mode": "e3_only",
+   "e3_onehot": false,
+   "rdkit_desc": false,
+   "admet_features": true,
+   "normalize": false,
+   "ternary_attention": false
+  }
+ ],
+ "search_cohort": {
+  "n_targets": 15,
+  "n_folds_dropped": 0,
+  "targets": [
+   "O15379",
+   "O60760",
+   "O75530",
+   "P10275",
+   "P10636",
+   "P14902",
+   "P43490",
+   "P49840",
+   "P50750",
+   "Q06124",
+   "Q14004",
+   "Q5S007",
+   "Q96SW2",
+   "Q9NWZ3",
+   "Q9Y2I7"
+  ]
+ },
+ "screening": {
+  "active": true,
+  "n_targets": 15,
+  "full_cohort_n": 61,
+  "rule": "a uniform sample without replacement of the requested size from the sorted primary cohort under RandomState(CANONICAL[0]), the canonical seed",
+  "canonical_seed": 42,
+  "selected_targets": [
+   "O15379",
+   "O75530",
+   "Q14004",
+   "P43490",
+   "P10636",
+   "Q9NWZ3",
+   "P50750",
+   "Q5S007",
+   "P10275",
+   "Q06124",
+   "P49840",
+   "Q9Y2I7",
+   "P14902",
+   "O60760",
+   "Q96SW2"
+  ],
+  "stage_scale": "screening objective is not on the suite reference scale (single-seed, selection-biased LOTO AUROC over the screening subset); the validation stage (experiments/hpo_validate.py, the top configurations over the full 61-target cohort at the ten canonical seeds) is the comparable scale"
+ },
+ "search_description": {
+  "objective_cohort": {
+   "n_targets": 15,
+   "n_folds": 15,
+   "n_folds_dropped": 0,
+   "definition": "single-accession, constituent-excluded, SMILES-deduplicated primary cohort, one LOTO fold per target"
+  },
+  "seeds_per_trial": {
+   "value": 1,
+   "source": "study objective_comparability: one model seed per trial (hpo_seed*1000+trial.number)"
+  },
+  "budget": {
+   "n_trials": 500,
+   "n_random": 400,
+   "n_exploitation": 100
+  },
+  "n_workers": 4,
+  "sampler": {
+   "startup": "TPESampler",
+   "exploitation": "PartialFixedSampler(head_type) over TPESampler",
+   "n_startup_trials": 400
+  },
+  "pruner": {
+   "name": "MedianPruner",
+   "n_warmup_steps": 10,
+   "scope": "per-fold running-mean AUROC"
+  },
+  "screening_active": true,
+  "source": "study run_record and search_space user-attrs of hpo_v2_seed0"
+ },
+ "search_analysis": {
+  "head_type_frequencies": {
+   "seed0": {
+    "rf": 133,
+    "mlp": 129,
+    "xgboost": 117,
+    "attention": 115
+   },
+   "seed1": {
+    "attention": 131,
+    "rf": 128,
+    "mlp": 125,
+    "xgboost": 112
+   }
+  },
+  "warhead_transfer_frequencies": {
+   "seed0": 0.5587,
+   "seed1": 0.5343
+  },
+  "top50_config_overlap": 0,
+  "source": "computed from the completed study trials"
+ },
+ "_meta": {
+  "seeds": [
+   0,
+   1
+  ],
+  "studies_present": [
+   0,
+   1
+  ],
+  "trial_seed": "hpo_seed * 1000 + trial.number",
+  "hpo_dir": "data/hpo_rerun",
+  "candidate_min": 0.55,
+  "candidate_definition": "random-phase trials above candidate_min",
+  "phase_split": "read from each trial recorded phase user-attr",
+  "per_study_n": {
+   "seed0": 494,
+   "seed1": 496
+  },
+  "sources": [
+   "data/hpo_rerun/hpo_v2_seed0.db",
+   "data/hpo_rerun/hpo_v2_seed1.db"
+  ],
+  "git_commit": "0634056",
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "sklearn": "1.9.1"
+ }
+}
