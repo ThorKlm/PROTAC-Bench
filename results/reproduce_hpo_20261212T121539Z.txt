@@ -17,7 +17,7 @@ search screening_active True source study run_record and search_space user-attrs
 search_cohort n_targets 15
 search_cohort targets O15379,O60760,O75530,P10275,P10636,P14902,P43490,P49840,P50750,Q06124,Q14004,Q5S007,Q96SW2,Q9NWZ3,Q9Y2I7
 screening active True n_targets 15 full_cohort_n 61 rule a uniform sample without replacement of the requested size from the sorted primary cohort under RandomState(CANONICAL[0]), the canonical seed
-screening stage_scale screening objective is not on the suite reference scale (single-seed, selection-biased LOTO AUROC over the screening subset); the validation stage (experiments/hpo_validate.py, the top configurations over the full 61-target cohort at the ten canonical seeds) is the comparable scale
+screening stage_scale screening objective is not on the suite reference scale (single-seed, selection-biased LOTO AUROC over the screening subset); the validation stage (experiments/script_18_hpo_validate.py, the top configurations over the full 61-target cohort at the ten canonical seeds) is the comparable scale
 trial_states pooled COMPLETE=990,PRUNED=10
 trial_states seed0 COMPLETE=494,PRUNED=6
 trial_states seed1 COMPLETE=496,PRUNED=4
@@ -192,5 +192,5 @@ rank 10 hpo_seed 1 trial 360 head attention search_objective 0.6767 macro_auroc 
 rank 10 params objective=binary,encoder_mode=frozen,mol_encoder=morgan_2048_r2,fragment_mode=warhead_only,prot_encoder=esm2_35M,e3_onehot=True,rdkit_desc=False,admet_features=True,warhead_transfer=True,structure_block=none,normalize=True,head_type=attention,ternary_attention=False,attn_lr=0.003635843023896096,attn_dropout=0.4506937259222665
 rank 10 per_seed_macro 42=0.5844,0=0.5783,1=0.5973,2=0.6077,3=0.6127,4=0.6031,5=0.5721,6=0.6222,7=0.5955,8=0.6006
 selection_induced_optimism selection-induced optimism (the winner's curse): the search objective, a maximum selected over many single-seed trials, inflated above the honest validated value re-evaluated over the full cohort at the ten canonical seeds
-selection_induced_optimism mean_search_minus_validated 0.0962 n_configs 10 empirical_counterpart_of the closed-form maximum-over-trials anchor sqrt(2 ln n) * sd reported over the random phase by experiments/hpo_trials.py reference Cawley & Talbot 2010, JMLR 11:2079-2107
+selection_induced_optimism mean_search_minus_validated 0.0962 n_configs 10 empirical_counterpart_of the closed-form maximum-over-trials anchor sqrt(2 ln n) * sd reported over the random phase by experiments/script_16_hpo_trials.py reference Cawley & Talbot 2010, JMLR 11:2079-2107
 equivalence_verdict absent: the search objective is single-seed, selection-biased and scored on 61 targets, so an interval-based equivalence test is not computed

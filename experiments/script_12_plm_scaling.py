@@ -27,7 +27,7 @@ def _require(path):
         raise FileNotFoundError(
             f'{path} is absent. The ESM-2 scaling ladder needs the protein '
             f'embedding matrix for every scale {PLM_SCALES}; build them with '
-            f'`python experiments/build_embeddings.py` (only the 650M matrix is '
+            f'`python experiments/script_02_build_embeddings.py` (only the 650M matrix is '
             f'built by default) or restore the matrices.')
     return path
 

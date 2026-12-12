@@ -5,13 +5,13 @@ directory (PB_HPO_DIR, default data/hpo_rerun; the deposited studies are no long
 shipped), merges their completed trials, and extracts the top configurations by
 search objective. Each configuration is re-evaluated on the primary 61-fold cohort
 (deduplicated, constituent-excluded, single-accession) at the canonical seeds,
-reconstructing its features and prediction head with experiments/hpo_search.py. The
+reconstructing its features and prediction head with experiments/script_15_hpo_search.py. The
 artefact records the seeds, the cohort, the number of configurations, and for each
 configuration its search objective (the primary-cohort LOTO AUROC over 61 targets it
 was selected on), its validated value on the primary cohort in the schema the engine
 emits, and their difference, with the mean difference over the validated set recorded
 as the selection-induced optimism (the winner's curse): the direct empirical
-counterpart of the closed-form max-over-trials anchor in experiments/hpo_trials.py. A
+counterpart of the closed-form max-over-trials anchor in experiments/script_16_hpo_trials.py. A
 host without a CUDA device records the stage as an absence with its reason rather than
 a number. The search objective is a single-seed, selection-biased point estimate
 and is not comparable with the suite's ten-seed reference value; the validated value
@@ -20,7 +20,7 @@ stage.
 
 The embedding matrices each configuration needs are checked first; any absent one
 raises MissingEmbeddingMatrices by name rather than failing obscurely. fANOVA is
-computed by experiments/hpo_fanova.py, not here.
+computed by experiments/script_17_hpo_fanova.py, not here.
 """
 import json, os, sys, time
 import numpy as np
@@ -34,7 +34,7 @@ from src.seeds import CANONICAL
 from src.cohort import load, masks, usable, meta, DEFINITION
 from src.engine import versions
 from src.features import compute_transfer_rate
-from experiments.hpo_search import (build_features, train_and_predict,
+from experiments.script_15_hpo_search import (build_features, train_and_predict,
                                     warhead_morgan, required_matrices, auroc_defined)
 import torch
 
@@ -54,7 +54,7 @@ OUT = 'results/hpo_validate.json'
 # selecting any of the three stay unreproducible and are passed over when choosing
 # the top configurations.
 SUPPORTED_MOL = frozenset(('morgan_1024_r2', 'morgan_2048_r2', 'maccs_167',
-                           'rdkit_200', 'chemberta', 'molformer'))
+                           'rdkit_20', 'chemberta', 'molformer'))
 SUPPORTED_PROT = frozenset(('none', 'esm2_8M', 'esm2_35M', 'esm2_150M',
                             'esm2_650M', 'esm2_3B'))
 
@@ -146,7 +146,7 @@ def check_matrices(configs):
         raise MissingEmbeddingMatrices(
             'the top HPO configurations need embedding matrices that are absent: '
             + ', '.join(absent)
-            + '. Build each with experiments/build_embeddings.py '
+            + '. Build each with experiments/script_02_build_embeddings.py '
               '(e.g. --model esm2_3b, --model molformer).')
 
 
@@ -236,7 +236,7 @@ def main():
         mean_search_minus_validated=round(float(np.mean(diffs)), 4) if diffs else None,
         n_configs=len(diffs),
         empirical_counterpart_of='the closed-form maximum-over-trials anchor '
-            'sqrt(2 ln n) * sd reported over the random phase by experiments/hpo_trials.py',
+            'sqrt(2 ln n) * sd reported over the random phase by experiments/script_16_hpo_trials.py',
         reference='Cawley & Talbot 2010, JMLR 11:2079-2107')
 
     res = dict(experiment='hpo_validate',

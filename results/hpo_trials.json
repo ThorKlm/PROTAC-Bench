@@ -365,7 +365,7 @@
    "O60760",
    "Q96SW2"
   ],
-  "stage_scale": "screening objective is not on the suite reference scale (single-seed, selection-biased LOTO AUROC over the screening subset); the validation stage (experiments/hpo_validate.py, the top configurations over the full 61-target cohort at the ten canonical seeds) is the comparable scale"
+  "stage_scale": "screening objective is not on the suite reference scale (single-seed, selection-biased LOTO AUROC over the screening subset); the validation stage (experiments/script_18_hpo_validate.py, the top configurations over the full 61-target cohort at the ten canonical seeds) is the comparable scale"
  },
  "search_description": {
   "objective_cohort": {

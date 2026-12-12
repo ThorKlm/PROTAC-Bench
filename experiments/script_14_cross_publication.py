@@ -72,7 +72,7 @@ def main():
     if not os.path.exists(FOLD_FILE):
         raise FileNotFoundError(
             f'{FOLD_FILE} is absent. Rebuild it with '
-            f'`python experiments/build_folds.py cross_lab` (needs '
+            f'`python experiments/script_01_build_folds.py cross_lab` (needs '
             f'data/master_df.csv), or restore the released fold file.')
     df = pd.read_csv('data/protac_bench.csv')
     y = df.label.values

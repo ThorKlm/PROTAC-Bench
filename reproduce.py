@@ -41,16 +41,16 @@ def cuda_available():
                        env=_env())
     return r.returncode == 0
 
-# artefacts not written by experiments/<stem>.py and not produced by a registered arm
+# artefacts not written by experiments/script_NN_<stem>.py and not produced by a registered arm
 RECOVER = {'gin.json': 'python reproduce.py --resume',
            'bond_mpnn.json': 'python reproduce.py --resume',
-           'multiplicity.json': 'python experiments/contrasts.py',
-           'equivalence.json': 'python experiments/contrasts.py',
-           'provenance.json': 'python experiments/build_embeddings.py',
-           'protocols.json': 'python experiments/protocols.py rf',
-           'protocols_xgb.json': 'python experiments/protocols.py xgb',
-           'protocols_gin.json': 'python experiments/protocols.py gin',
-           'protocols_bond_mpnn.json': 'python experiments/protocols.py bond_mpnn'}
+           'multiplicity.json': 'python experiments/script_08_contrasts.py',
+           'equivalence.json': 'python experiments/script_08_contrasts.py',
+           'provenance.json': 'python experiments/script_02_build_embeddings.py',
+           'protocols.json': 'python experiments/script_05_protocols.py rf',
+           'protocols_xgb.json': 'python experiments/script_05_protocols.py xgb',
+           'protocols_gin.json': 'python experiments/script_05_protocols.py gin',
+           'protocols_bond_mpnn.json': 'python experiments/script_05_protocols.py bond_mpnn'}
 
 def _prov(p, d):
     """Enforce the running seed list across every rendered artefact and surface a
@@ -81,8 +81,9 @@ def g(p):
         base = os.path.basename(p)
         stem = base.rsplit('.', 1)[0]
         stem = stem[:-len('_predictions')] if stem.endswith('_predictions') else stem
-        script = f'experiments/{stem}.py'
-        cmd = (RECOVER.get(base) or (f'python {script}' if os.path.exists(script)
+        import glob
+        hits = glob.glob(f'experiments/script_[0-9][0-9]_{stem}.py')  # numbered script for this stem, if any
+        cmd = (RECOVER.get(base) or (f'python {hits[0]}' if hits
                else f'python reproduce.py --only {stem}'))
         raise FileNotFoundError(f'{p} is absent; run {cmd}') from None
     _prov(p, d)
@@ -317,7 +318,7 @@ def _equivalence():
     res = d.get('resolution')
     if res is None:
         w('equivalence resolution absent: this artefact predates the panel resolution '
-          'summary; rerun experiments/contrasts.py to record it')
+          'summary; rerun experiments/script_08_contrasts.py to record it')
     elif res.get('absent'):
         w(f'equivalence resolution absent: {res["absent"]}')
     else:
@@ -328,7 +329,7 @@ def _equivalence():
     pe = d.get('powered_equivalence')
     if pe is None:
         w('equivalence powered_equivalence absent: this artefact predates the powered '
-          'equivalence sample size; rerun experiments/contrasts.py to record it')
+          'equivalence sample size; rerun experiments/script_08_contrasts.py to record it')
     elif pe.get('absent'):
         w(f'equivalence powered_equivalence absent: {pe["absent"]}')
     else:
@@ -472,7 +473,7 @@ def _calibration():
     # reliability curves (raw and Platt-scaled): per-bin count summed over seeds, mean prediction and observed rate
     def reliability_curve(key):
         if key not in ps[s0]:
-            w(f'{key} absent: not recorded by this artefact; rerun experiments/calibration.py to record it')
+            w(f'{key} absent: not recorded by this artefact; rerun experiments/script_09_calibration.py to record it')
             return
         for i in range(len(ps[s0][key])):
             n_bin = sum(ps[s][key][i]['n'] for s in ps)
@@ -860,7 +861,7 @@ def ensure_folds():
     import hashlib, tempfile, shutil
     import pandas as pd
     from pathlib import Path
-    from experiments.build_folds import (build_primary_folds, build_lofo_folds,
+    from experiments.script_01_build_folds import (build_primary_folds, build_lofo_folds,
                                          write_json)
     recorded = {o['contentUrl']: o.get('sha256')
                 for o in (json.load(open('data/croissant.json')).get('distribution') or [])}
@@ -881,7 +882,7 @@ def ensure_folds():
                     raise SystemExit(
                         f'{path} is stale: it differs from a fresh rebuild at key '
                         f'{_first_diff(have, want)!r}; regenerate with '
-                        f'experiments/build_folds.py')
+                        f'experiments/script_01_build_folds.py')
             digest = hashlib.sha256(open(path, 'rb').read()).hexdigest()
             if recorded.get(path) != digest:
                 raise SystemExit(
@@ -910,12 +911,12 @@ def run_graph_heads(resume):
     import tempfile, shutil
     shard = tempfile.mkdtemp(prefix='gnn_shard_')
     try:
-        print('--- graph_heads: experiments/graph_heads.py (needs CUDA) ---',
+        print('--- graph_heads: experiments/script_07_graph_heads.py (needs CUDA) ---',
               file=sys.stderr, flush=True)
-        subprocess.run([sys.executable, 'experiments/graph_heads.py',
+        subprocess.run([sys.executable, 'experiments/script_07_graph_heads.py',
                         '--output', os.path.join(shard, 'gnn_baselines.json')],
                        check=True, env=_env())
-        from experiments.graph_heads import merge
+        from experiments.script_07_graph_heads import merge
         merge(shard, outdir=R)
     finally:
         shutil.rmtree(shard, ignore_errors=True)
@@ -1053,7 +1054,7 @@ if __name__ == '__main__':
     ap.add_argument('--hpo-search', action='store_true',
                     help='run a fresh hyperparameter search, writing studies under '
                          'the --storage-dir (data/hpo_rerun by default, never data/hpo)')
-    from experiments.hpo_search import add_search_args, run_search
+    from experiments.script_15_hpo_search import add_search_args, run_search
     add_search_args(ap)
     a = ap.parse_args()
     check_python()  # the suite pins the interpreter and fails by name on a mismatch
@@ -1069,11 +1070,11 @@ if __name__ == '__main__':
         os.makedirs(R, exist_ok=True)  # artefact dir must exist before any arm writes
         if a.hpo:
             os.environ['PB_HPO_DIR'] = a.hpo_dir  # the study directory the passes read
-            run_pass(f'{R}/hpo_trials.json', ['experiments/hpo_trials.py'],
+            run_pass(f'{R}/hpo_trials.json', ['experiments/script_16_hpo_trials.py'],
                      'hpo_trials', a.resume)
-            run_pass(f'{R}/hpo_fanova.json', ['experiments/hpo_fanova.py'],
+            run_pass(f'{R}/hpo_fanova.json', ['experiments/script_17_hpo_fanova.py'],
                      'hpo_fanova', a.resume)
-            run_pass(f'{R}/hpo_validate.json', ['experiments/hpo_validate.py'],
+            run_pass(f'{R}/hpo_validate.json', ['experiments/script_18_hpo_validate.py'],
                      'hpo_validate', a.resume)
         else:
             verify_deposited()
@@ -1087,9 +1088,9 @@ if __name__ == '__main__':
                     if not (a.resume and os.path.exists(o)):
                         _write_absent(o, GRAPH_ABSENCE_REASON)
                 print('graph heads recorded absent: no CUDA device', file=sys.stderr)
-            run_pass(f'{R}/cohort_cells.json', ['experiments/cohort_cells.py'],
+            run_pass(f'{R}/cohort_cells.json', ['experiments/script_13_cohort_cells.py'],
                      'cohort_cells', a.resume)
-            run_pass(f'{R}/calibration.json', ['experiments/calibration.py'],
+            run_pass(f'{R}/calibration.json', ['experiments/script_09_calibration.py'],
                      'calibration', a.resume)
             for h, out in (('rf', f'{R}/protocols.json'), ('xgb', f'{R}/protocols_xgb.json'),
                            ('gin', f'{R}/protocols_gin.json'),
@@ -1098,25 +1099,25 @@ if __name__ == '__main__':
                     if not (a.resume and os.path.exists(out)):
                         _write_absent(out, GRAPH_ABSENCE_REASON)
                     continue
-                run_pass(out, ['experiments/protocols.py', h], f'protocols:{h}', a.resume)
-            run_pass(f'{R}/corpus.json', ['experiments/corpus.py'], 'corpus', a.resume)
+                run_pass(out, ['experiments/script_05_protocols.py', h], f'protocols:{h}', a.resume)
+            run_pass(f'{R}/corpus.json', ['experiments/script_03_corpus.py'], 'corpus', a.resume)
             run_pass([f'{R}/similarity.json', f'{R}/similarity_sweep.json'],
-                     ['experiments/similarity.py'], 'similarity', a.resume)
-            run_pass(f'{R}/overlap.json', ['experiments/overlap.py'], 'overlap', a.resume)
-            run_pass(f'{R}/temporal.json', ['experiments/temporal.py'],
+                     ['experiments/script_04_similarity.py'], 'similarity', a.resume)
+            run_pass(f'{R}/overlap.json', ['experiments/script_06_overlap.py'], 'overlap', a.resume)
+            run_pass(f'{R}/temporal.json', ['experiments/script_10_temporal.py'],
                      'temporal', a.resume)
-            run_pass(f'{R}/nonkinase.json', ['experiments/nonkinase.py'],
+            run_pass(f'{R}/nonkinase.json', ['experiments/script_11_nonkinase.py'],
                      'nonkinase', a.resume)
             # contrasts also writes multiplicity.json and equivalence.json; it reads nonkinase.json and the panel arms
             run_pass([f'{R}/contrasts.json', f'{R}/multiplicity.json',
-                      f'{R}/equivalence.json'], ['experiments/contrasts.py'],
+                      f'{R}/equivalence.json'], ['experiments/script_08_contrasts.py'],
                      'contrasts', a.resume)
-            run_pass(f'{R}/cross_publication.json', ['experiments/cross_publication.py'],
+            run_pass(f'{R}/cross_publication.json', ['experiments/script_14_cross_publication.py'],
                      'cross_publication', a.resume)
-            run_pass(f'{R}/plm_scaling.json', ['experiments/plm_scaling.py'],
+            run_pass(f'{R}/plm_scaling.json', ['experiments/script_12_plm_scaling.py'],
                      'plm_scaling', a.resume)
     build(blocks, stem)
     if not a.print_only:
-        from experiments.figures import main as render
+        from experiments.script_19_figures import main as render
         render()
     if a.verify_against: verify_against(a.verify_against)

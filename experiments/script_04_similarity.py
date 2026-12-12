@@ -7,13 +7,12 @@ histogram and written to results/similarity.json. The same per-compound values
 are also swept across similarity ceilings into results/similarity_sweep.json.
 """
 import json, sys
-from collections import defaultdict
 import numpy as np, pandas as pd
 sys.path.insert(0, '.')
 from sklearn.model_selection import StratifiedKFold
 from rdkit import Chem, DataStructs
 from rdkit.Chem import AllChem
-from src.evaluation import _get_scaffold
+from src.evaluation import scaffold_folds
 from src.engine import provenance
 from src.data_utils import MORGAN_BITS, MORGAN_RADIUS
 
@@ -87,14 +86,7 @@ def tanimoto_nn_by_protocol(smiles, y, loto_folds, n_folds, seed,
         vals += nn(te, drop(te, tr))
     out['random_cv'] = vals
 
-    groups = defaultdict(list)
-    for i, x in enumerate(smiles):
-        groups[_get_scaffold(x)].append(i)
-    sizes, folds = [0] * n_folds, [[] for _ in range(n_folds)]
-    for grp in sorted(groups.values(), key=len, reverse=True):
-        j = int(np.argmin(sizes))
-        folds[j].extend(grp)
-        sizes[j] += len(grp)
+    folds, _ = scaffold_folds(smiles, n_folds)
     vals = []
     for j in range(n_folds):
         vals += nn(folds[j], drop(folds[j], complement(folds[j])))

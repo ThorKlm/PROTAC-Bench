@@ -19,7 +19,7 @@ budget N_TRIALS/N_RANDOM is declared once here and the analysis reads it from he
 recorded subset of the primary cohort (screening_cohort) so the stage is cheap;
 with the flag absent the objective stays on the full primary cohort. A screening
 objective is not on the scale of the suite's ten-seed reference value; the
-comparable stage is experiments/hpo_validate.py, which re-evaluates the top
+comparable stage is experiments/script_18_hpo_validate.py, which re-evaluates the top
 configurations over the full 61-target cohort at the full canonical seed list. The
 reachable space a run actually explored, the screening subset and the budget are
 recorded as study metadata by search_space_manifest(); levels whose inputs are
@@ -86,7 +86,7 @@ _CACHE = {}
 def _require(path):
     if not os.path.exists(path):
         raise FileNotFoundError(
-            f'{path} is absent; build it with experiments/build_embeddings.py')
+            f'{path} is absent; build it with experiments/script_02_build_embeddings.py')
     return path
 
 
@@ -290,7 +290,7 @@ def warhead_morgan(smiles):
 
 
 _MOL_LEVELS = ('morgan_1024_r2', 'morgan_2048_r2', 'maccs_167',
-               'chemberta', 'molformer', 'rdkit_200')
+               'chemberta', 'molformer', 'rdkit_20')
 
 
 # the searched level lists, declared once and never derived from which files exist;
@@ -345,7 +345,7 @@ def build_features(trial, df, defer_normalize=False):
         X_mol = _morgan(smiles, 2048)
     elif mol_enc == 'maccs_167':
         X_mol = _maccs(smiles)
-    elif mol_enc == 'rdkit_200':
+    elif mol_enc == 'rdkit_20':
         X_mol = _rdkit_descriptors(smiles)
     else:
         X_mol = _mol_matrix(MOL_FILE[mol_enc], n)
@@ -372,7 +372,7 @@ def build_features(trial, df, defer_normalize=False):
     if use_e3:
         aux.append(_e3_onehot(df))
     use_rdkit = trial.suggest_categorical('rdkit_desc', [True, False])
-    if use_rdkit and mol_enc != 'rdkit_200':
+    if use_rdkit and mol_enc != 'rdkit_20':
         aux.append(_rdkit_descriptors(smiles))
     use_admet = trial.suggest_categorical('admet_features', [True, False])
     if use_admet:
@@ -707,7 +707,7 @@ def screening_manifest(cohort, full_cohort, n_screening):
         selected_targets=list(cohort) if active else None,
         stage_scale=('screening objective is not on the suite reference scale '
                      '(single-seed, selection-biased LOTO AUROC over the screening '
-                     'subset); the validation stage (experiments/hpo_validate.py, the '
+                     'subset); the validation stage (experiments/script_18_hpo_validate.py, the '
                      'top configurations over the full 61-target cohort at the ten '
                      'canonical seeds) is the comparable scale'))
 
@@ -791,7 +791,7 @@ def search_space_manifest(df, enable_encoder_finetune, n_trials, n_random, study
                     reason='a trainable graph ligand encoder is terminal: sampling '
                            'it suppressed every other axis at ~55 min a trial; gin '
                            'and mpnn (panel bond_mpnn) are evaluated in the '
-                           'architecture panel (experiments/graph_heads.py) over the '
+                           'architecture panel (experiments/script_07_graph_heads.py) over the '
                            'ten canonical seeds on the primary cohort, not searched '
                            'here')])
 

@@ -8,7 +8,6 @@ deduplication mirrors the leave-one-target-out rule: training rows whose
 canonical SMILES occurs in the held-out fold are dropped.
 """
 import json, sys, time
-from collections import defaultdict
 import numpy as np, pandas as pd
 sys.path.insert(0, '.')
 from sklearn.ensemble import RandomForestClassifier
@@ -16,23 +15,13 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from src.seeds import CANONICAL
 from src.data_utils import compute_morgan
-from src.evaluation import _get_scaffold
+from src.evaluation import scaffold_folds
 from src.engine import model_for, provenance, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
 
 RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
           class_weight=CLASS_WEIGHT, n_jobs=6)
 HEAD = sys.argv[1] if len(sys.argv) > 1 else 'rf'
 OUT = f'results/protocols{"" if HEAD == "rf" else "_" + HEAD}.json'
-
-def scaffold_folds(smiles, n_folds=5):
-    groups = defaultdict(list)
-    for i, s in enumerate(smiles):
-        groups[_get_scaffold(s)].append(i)
-    sizes, folds = [0] * n_folds, [[] for _ in range(n_folds)]
-    for grp in sorted(groups.values(), key=len, reverse=True):
-        j = int(np.argmin(sizes))
-        folds[j].extend(grp); sizes[j] += len(grp)
-    return [np.array(sorted(f)) for f in folds], len(groups)
 
 def one(folds, X, y, smi, tg, cohort, seed, dedup):
     per_fold, kept, yy, pp, ii = [], [], [], [], []
@@ -68,7 +57,7 @@ cohort = [k for k in json.load(open('data/loto_primary_folds.json'))
           if not k.startswith('_')]
 GRAPH = None
 if HEAD in ('gin', 'bond_mpnn'):
-    from experiments.graph_heads import GraphHead
+    from experiments.script_07_graph_heads import GraphHead
     GRAPH = GraphHead(HEAD, df.smiles.astype(str).tolist(), y)
 X = compute_morgan(df.smiles.tolist())
 sfolds, n_scaffolds = scaffold_folds(df.smiles.tolist())

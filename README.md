@@ -113,7 +113,7 @@ reachable only under `--enable-encoder-finetune`.
 
 The search runs in two stages. The screening stage is an affordable budget of two
 studies of 500 trials each, 400 of them random; this budget is declared once as
-`N_TRIALS` (500) and `N_RANDOM` (400) in `experiments/hpo_search.py`, which the
+`N_TRIALS` (500) and `N_RANDOM` (400) in `experiments/script_15_hpo_search.py`, which the
 command-line defaults (`--n-trials`, `--n-random`) and the study manifest both read,
 so they cannot diverge. Passing
 `--screening-targets 15` scores each trial on a deterministic, recorded subset of the
@@ -122,13 +122,18 @@ rule, count and ranked identifiers stored in the study manifest — so the stage
 cheap, while the flag absent keeps the objective on the full primary cohort. The
 screening objective is single-seed and selection-biased and so is not on the scale of
 the suite's ten-seed reference value; the validation stage, `--hpo` running
-`experiments/hpo_validate.py`, re-evaluates the top configurations over the full
+`experiments/script_18_hpo_validate.py`, re-evaluates the top configurations over the full
 61-target cohort at the full canonical seed list and is the comparable, reference-scale
 stage. The two deposited studies are no
 longer shipped in this code release — they predate a search-space axis and fail strict
 replay — and remain in the dataset's archival deposit at
 <https://huggingface.co/datasets/ThorKl/protac-bench>; a rerun is a fresh search, not
 a reproduction of them.
+
+The molecule-encoder level that computes twenty RDKit descriptors is named `rdkit_20`
+in the search space (it was formerly mislabelled `rdkit_200`); the three committed
+hyperparameter artefacts and their rendered document still carry the old `rdkit_200`
+label because they record those gone deposited studies and are not re-run.
 
 ## Directory structure
 
@@ -137,13 +142,22 @@ a reproduction of them.
     requirements.txt    pinned dependencies
     LICENSE             code licence
     src/                code shared by more than one experiment (cohort, engine, features, seeds)
-    experiments/        one script per experiment family, plus the fold and embedding builders
+    experiments/        one script per experiment family, named script_NN_keywords.py and numbered
+                        in the order its output first appears in the document; the two deposited-input
+                        builders (fold files, embedding matrices) are numbered first and the figure
+                        renderer (script_19_figures.py) last
     CITATION.cff        how to cite this resource
     tests/              a standalone smoke test of the reference arm (`python tests/test_smoke.py`
                         or under pytest; completes in under a minute)
     results/            artefacts and the reproduction document
-    results/figures/    figures generated from the artefacts
+    results/figures/    figures generated from the artefacts, all written by script_19_figures.py
     data/               corpus, ADMET scores, fold files, sequences and embeddings
+
+The numbered scripts are not a one-to-one map of the experiments: many arms — the
+architecture panel, the factorial cells, the one-at-a-time configuration sweep, the
+few-shot arms, leave-one-family-out and cross-E3 — are not standalone scripts but
+engine arms declared in the `ARMS` registry in `reproduce.py` and dispatched by its
+`run_core`, so they carry no script number.
 
 ## Data provenance and licences
 
@@ -158,14 +172,14 @@ The dataset is described in `data/croissant.json` and released under
                                release and would need the original ADMET cascade scoring pipeline, not released
     data/loto_folds.json       base leave-one-target-out eligibility
     data/loto_primary_folds.json, data/lofo_folds.json
-                               primary LOTO and leave-one-family-out folds (built by experiments/build_folds.py)
+                               primary LOTO and leave-one-family-out folds (built by experiments/script_01_build_folds.py)
     data/cross_lab_folds.json, data/temporal_prospective_folds.json
                                cross-publication and temporal-prospective folds; deposited inputs built
                                from per-row publication metadata (doi, pub_year) in data/master_df.csv,
                                which is not released, so they cannot be rebuilt or verified from the release
     data/target_sequences.json UniProt sequences for the targets
     data/embeddings/           deposited molecule and protein embedding matrices; a removed matrix stops the
-                               run by name (experiments/build_embeddings.py rebuilds them out of band). The
+                               run by name (experiments/script_02_build_embeddings.py rebuilds them out of band). The
                                default document reads only chemberta_rows.npy (the chemberta arm),
                                esm2_650m_targets.npy (the morgan_esm arm) and target_ids.npy (the target row
                                key). The remaining matrices are inputs of the optional --hpo search only, kept

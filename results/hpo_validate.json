@@ -1132,7 +1132,7 @@
   "name": "selection-induced optimism (the winner's curse): the search objective, a maximum selected over many single-seed trials, inflated above the honest validated value re-evaluated over the full cohort at the ten canonical seeds",
   "mean_search_minus_validated": 0.0962,
   "n_configs": 10,
-  "empirical_counterpart_of": "the closed-form maximum-over-trials anchor sqrt(2 ln n) * sd reported over the random phase by experiments/hpo_trials.py",
+  "empirical_counterpart_of": "the closed-form maximum-over-trials anchor sqrt(2 ln n) * sd reported over the random phase by experiments/script_16_hpo_trials.py",
   "reference": "Cawley & Talbot 2010, JMLR 11:2079-2107"
  },
  "_meta": {

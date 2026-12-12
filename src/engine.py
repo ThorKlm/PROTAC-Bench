@@ -85,7 +85,7 @@ def _require_npy(path):
                                       .replace('_rows.npy', '')
         raise FileNotFoundError(
             f'{path} is absent. The embedding matrices are deposited; rebuild '
-            f'this one with `python experiments/build_embeddings.py --model '
+            f'this one with `python experiments/script_02_build_embeddings.py --model '
             f'{model}`, which downloads its checkpoint on first run.')
     return path
 
