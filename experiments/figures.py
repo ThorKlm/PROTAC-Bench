@@ -22,7 +22,8 @@ def load(name):
 
 def save(fig, name):
     p = os.path.join(OUT, name)
-    fig.savefig(p); plt.close(fig); print('wrote', p)
+    # drop the embedded PDF creation timestamp so the output is byte-reproducible
+    fig.savefig(p, metadata={'CreationDate': None}); plt.close(fig); print('wrote', p)
 
 def resource():
     c = load('corpus.json')

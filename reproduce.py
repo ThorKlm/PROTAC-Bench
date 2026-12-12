@@ -764,12 +764,12 @@ def block_hpo():
 def block_provenance():
     # run hardware and aggregate wall time, or an explicit absence with its reason
     import glob
-    el, dev = [], None
+    el, dev, unparsed = [], None, []
     for p in sorted(glob.glob(f'{R}/*.json')):
         try:
             m = (json.load(open(p)).get('_meta') or {})
         except (ValueError, OSError):
-            continue
+            unparsed.append(os.path.basename(p)); continue  # named below, never summed away silently
         if isinstance(m, dict):
             if isinstance(m.get('elapsed_min'), (int, float)): el.append(m['elapsed_min'])
             if m.get('device'): dev = m['device']
@@ -778,6 +778,9 @@ def block_provenance():
         w(f'aggregate_wall_time_min {round(sum(el), 1)} n_artefacts_timed {len(el)}')
     else:
         w('aggregate_wall_time_min absent: no artefact on disk records elapsed_min')
+    if unparsed:
+        w(f'unparsed_artefacts {len(unparsed)}: ' + ', '.join(unparsed)
+          + ' (not parseable, excluded from the wall-time sum)')
     if dev:
         w(f'run_hardware graph_device {dev}; host/GPU identity otherwise absent: the core '
           f'artefacts record library versions and per-arm wall time but no host identifier')

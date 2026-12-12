@@ -5,13 +5,14 @@ Benchmark corpus and evaluation suite for PROTAC degradation activity prediction
 ## Setup
 
 Python 3.12.16, which `reproduce.py` checks at startup and fails by name on a
-mismatch. A CUDA device is required for the graph-head experiments; a CPU-only
+mismatch. Create the virtual environment with that interpreter, shown below as
+`python3.12`, which must itself be 3.12.16 and need not be named `python`. A CUDA device is required for the graph-head experiments; a CPU-only
 host records those blocks as an explicit absence naming CUDA and still produces
 the document. Reproducing from a git checkout needs `git` on `PATH` so each
 artefact can record the commit; a release unpacked from an archive (no repository)
 runs without git and records the commit as an explicit `unknown` with its reason.
 
-    python -m venv .venv
+    python3.12 -m venv .venv
     .venv/bin/pip install -r requirements.txt
 
 ## Reproduce
@@ -86,13 +87,17 @@ and recorded absences; the reasons and claims live here, not in the document:
 
 ## Provenance of the committed artefacts
 
-The artefacts in `results/` were produced at commit `ad86568`. Every commit since
-then changed only reporting or the optional hyperparameter search — no model, fold,
-cohort or metric — so the committed values still describe the current suite. The
-reproduction document prints each per-artefact commit mismatch by name; a few
-reporting artefacts carry earlier commits (`corpus.json` at `ba49c71`; the
-`calibration`, `contrasts`, `equivalence` and `multiplicity` artefacts at `291dddb`)
-and surface there.
+The committed artefacts do not all record the same commit in their `git_commit`
+field, because reporting-only regenerations after the tagged release rewrote some
+artefacts' recorded commit without touching any model, fold, cohort or metric. Most
+artefacts were produced at the release, tag `v1.0`; the `calibration`, `contrasts`,
+`equivalence` and `multiplicity` artefacts were regenerated at `aa180e4`,
+`plm_scaling` at `79cf4cc`, and the three hyperparameter-search artefacts
+(`hpo_fanova`, `hpo_trials`, `hpo_validate`) at `0634056`, all three commits on
+`main`. `corpus.json` alone records a commit that is on no published branch or tag
+and so cannot be resolved; the two prediction dumps (`cell_1000_predictions`,
+`retained_65_predictions`) record no commit. Re-running the suite at `HEAD`
+reproduces every committed value, which an audit has verified by recomputation.
 
 ## Hyperparameter search
 
