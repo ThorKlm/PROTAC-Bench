@@ -193,14 +193,14 @@ The dataset is described in `data/croissant.json` and released under
     data/target_sequences.json UniProt sequences for the targets
     data/embeddings/           deposited molecule and protein embedding matrices; a removed matrix stops the
                                run by name (experiments/script_02_build_embeddings.py rebuilds them out of band). The
-                               default document reads only chemberta_rows.npy (the chemberta arm),
-                               esm2_650m_targets.npy (the morgan_esm arm) and target_ids.npy (the target row
-                               key). The remaining matrices are inputs of the optional --hpo search only, kept
-                               so a rerun has its encoder levels and read by nothing in the default document:
-                               molformer_rows.npy is the molformer mol_encoder level; esm2_8m/35m/150m/3b_targets.npy
-                               are the smaller and larger ESM-2 prot_encoder scales; ankh_large_targets.npy,
-                               prostt5_targets.npy and prot_t5_xl_targets.npy are the Ankh-large and T5
-                               prot_encoder levels; provenance.json records how each matrix was built.
+                               default document reads chemberta_rows.npy (the chemberta arm), esm2_650m_targets.npy
+                               (the morgan_esm arm), the five esm2_8m/35m/150m/650m/3b_targets.npy scales (the
+                               plm_scaling arm) and target_ids.npy (the target row key). The remaining matrices are
+                               inputs of the optional --hpo search only, kept so a rerun has its encoder levels and
+                               read by nothing in the default document: molformer_rows.npy is the molformer
+                               mol_encoder level; ankh_large_targets.npy, prostt5_targets.npy and
+                               prot_t5_xl_targets.npy are the Ankh-large and T5 prot_encoder levels; provenance.json
+                               records how each matrix was built.
 
 Molecule embeddings use `seyonec/ChemBERTa-zinc-base-v1` (revision
 `761d6a18cf99db371e0b43baf3e2d21b3e865a20`); protein embeddings use

@@ -1,5 +1,5 @@
-"""HPO V2 search: the Optuna TPE search that produced the deposited studies in
-data/hpo/ (hpo_v2_seed0/1.db).
+"""HPO V2 search: the Optuna TPE search that produced the studies in
+hpo_v2_seed0/1.db, which the code release does not ship.
 
 The search space has four prediction heads (random forest, XGBoost, an MLP and an
 attention head), six molecular encoders, and the protein encoders: the five ESM-2
