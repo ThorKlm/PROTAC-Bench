@@ -130,6 +130,17 @@ def prefiltered(d):
         w('folds_prefiltered absent: not recorded by this artefact, which pre-dates '
           'the field; rerun the arm to record it')
 
+def emb_partial(holder, pre, rerun):
+    """Render the composite targets the shared mean-pool averaged over fewer accessions
+    than their identifier names (counted, not silent), else a reason when absent."""
+    if 'n_targets_partial_pool' in holder:
+        pp = holder.get('targets_partial_pool') or {}
+        w(f'{pre}embedding_partial_pool n_targets {holder["n_targets_partial_pool"]} '
+          + (','.join(f'{t}=missing:{"/".join(m)}' for t, m in sorted(pp.items())) or 'none'))
+    else:
+        w(f'{pre}embedding_partial_pool absent: not recorded by this artefact, which '
+          f'pre-dates the field; {rerun} to record it')
+
 def dropped(d):
     """Render the identities of folds the engine dropped, per seed (a drop is counted
     and reported); silent when the arm dropped no fold."""
@@ -372,6 +383,8 @@ def block_architecture_panel():
             if m.get('model_params'):
                 w('  ' + nm + ' ' + cn + ' model_params '
                   + ','.join(f'{a}={b}' for a, b in m['model_params'].items()))
+            if nm == 'morgan_esm':  # composite targets the ESM pool averaged over a subset of their accessions
+                emb_partial(d, f'  {nm} {cn} ', 'rerun the arm')
     _equivalence()
     w('search_half --hpo')  # the hyperparameter search is the second half of experiment three
 
@@ -599,6 +612,7 @@ def _plm_scaling():
     d = g(f'{R}/plm_scaling.json'); meta(d)
     # target_se is absent here: the scaling artefact stores no per-target AUROCs
     w('target_se absent: per-target AUROCs are not stored in this artefact')
+    emb_partial(d.get('_meta') or {}, '', 'rerun experiments/script_12_plm_scaling.py')
     for k, c in d.items():
         if k.startswith('_'): continue
         line = f'{k} macro_auroc {v(c["macro_auroc"])} across_seed_sd {v(c["seed_sd"])} ' \
@@ -790,23 +804,36 @@ def block_hpo():
       'and scored on 61 targets, so an interval-based equivalence test is not computed')
 
 
+def _elapsed_min(d):
+    """The elapsed time an artefact records for itself: a top-level scalar (the
+    engine arms) or a _meta scalar (the script passes), else None."""
+    if not isinstance(d, dict): return None
+    for x in (d.get('elapsed_min'), (d.get('_meta') or {}).get('elapsed_min')):
+        if isinstance(x, (int, float)): return float(x)
+    return None
+
 def block_provenance():
-    # run hardware and aggregate wall time, or an explicit absence with its reason
+    # run hardware and aggregate wall time, read wherever each artefact records it
     import glob
-    el, dev, unparsed = [], None, []
+    el, untimed, dev, unparsed = [], [], None, []
     for p in sorted(glob.glob(f'{R}/*.json')):
         try:
-            m = (json.load(open(p)).get('_meta') or {})
+            d = json.load(open(p))
         except (ValueError, OSError):
             unparsed.append(os.path.basename(p)); continue  # named below, never summed away silently
-        if isinstance(m, dict):
-            if isinstance(m.get('elapsed_min'), (int, float)): el.append(m['elapsed_min'])
-            if m.get('device'): dev = m['device']
+        e = _elapsed_min(d)
+        (el.append(e) if e is not None else untimed.append(os.path.basename(p)))
+        if isinstance(d, dict) and (d.get('_meta') or {}).get('device'): dev = d['_meta']['device']
     w(); w('provenance')
     if el:
         w(f'aggregate_wall_time_min {round(sum(el), 1)} n_artefacts_timed {len(el)}')
     else:
-        w('aggregate_wall_time_min absent: no artefact on disk records elapsed_min')
+        w('aggregate_wall_time_min absent: no artefact on disk records an elapsed time')
+    if untimed:
+        w(f'n_artefacts_untimed {len(untimed)}: ' + ', '.join(untimed)
+          + ' (no elapsed time recorded: the derived-statistic passes and the graph-head '
+            'arms do not time themselves, the prediction dumps are untimed, and '
+            'cohort_sensitivity records elapsed per setting not an artefact aggregate)')
     if unparsed:
         w(f'unparsed_artefacts {len(unparsed)}: ' + ', '.join(unparsed)
           + ' (not parseable, excluded from the wall-time sum)')
@@ -1144,6 +1171,9 @@ if __name__ == '__main__':
                      'cross_publication', a.resume)
             run_pass(f'{R}/plm_scaling.json', ['experiments/script_12_plm_scaling.py'],
                      'plm_scaling', a.resume)
+            # the eligibility-gate sensitivity pass, dispatched in its render position (block S, last)
+            run_pass(f'{R}/cohort_sensitivity.json', ['experiments/script_19_cohortsens.py'],
+                     'cohort_sensitivity', a.resume)
     build(blocks, stem)
     if not a.print_only:
         from experiments.script_20_figures import main as render

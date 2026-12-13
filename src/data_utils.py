@@ -37,7 +37,8 @@ def get_eligible_targets(df, min_n=10, min_rate=0.1, max_rate=0.9):
 
 def mean_pool_embeddings(P, pos, targets):
     """Per-target protein block: average the deposited rows for each composite
-    key's constituent accessions; returns the matrix and any partial fallbacks."""
+    key's constituent accessions; returns the matrix and, for each key pooled
+    over a subset of its accessions, the accessions absent from the matrix."""
     M = np.zeros((len(targets), P.shape[1]), dtype=np.float32)
     partial = {}
     for i, t in enumerate(targets):

@@ -25,6 +25,13 @@ header followed by the raw fields of that experiment's artefact. A plain run
 recomputes every artefact; pass `--resume` to skip an experiment whose artefact
 already exists.
 
+Regenerating the default document recomputes every arm in sequence; the per-arm
+wall times, summed in the provenance block, come to about 1,550 minutes (roughly a
+day) at the recorded scale. Only the graph-head arms — GIN and bond-MPNN, in both
+the baseline panel and the protocol ladder — need a CUDA device; every other arm is
+CPU-only. The forest arms' recorded times assume `PB_NJOBS=24` worker processes (the
+default), and the figures are rendered from the finished artefacts at negligible cost.
+
 The document reads as five contiguous core experiments, numbered in order: (1)
 the resource, (2) protocol dependence, (3) the baseline panel, (4) contribution
 and labelled budget, and (5) calibration and applicability domain, followed by

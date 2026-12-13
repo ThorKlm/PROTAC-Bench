@@ -76,10 +76,12 @@ def provenance(bits=MORGAN_BITS, radius=MORGAN_RADIUS, spec=None):
                 morgan_bits=bits, radius=radius, **versions())
 
 EMB = {}
+# composite targets the shared pool averaged over a subset of their accessions, per embedding kind
+EMB_PARTIAL = {}
 def _require_npy(path):
-    """The embedding matrices are deposited; when one is absent it is rebuilt,
-    so a missing one is reported with the file and the command that builds it
-    rather than as a bare load error."""
+    """The embedding matrices are deposited; when one is absent this raises,
+    naming the file and the command that rebuilds it out of band, rather than
+    rebuilding it here or failing with a bare load error."""
     if not os.path.exists(path):
         model = os.path.basename(path).replace('_targets.npy', '') \
                                       .replace('_rows.npy', '')
@@ -100,7 +102,7 @@ def embedding(kind, c):
         P = np.load(_require_npy(f'{d}/esm2_650m_targets.npy'))
         ids = [str(x) for x in np.load(_require_npy(f'{d}/target_ids.npy'), allow_pickle=True)]
         pos = {t: i for i, t in enumerate(ids)}
-        M, _ = mean_pool_embeddings(P, pos, c['tg'])
+        M, EMB_PARTIAL['esm'] = mean_pool_embeddings(P, pos, c['tg'])
     else:
         raise ValueError(f'unknown embedding {kind!r}')
     if len(M) != len(c['tg']):
@@ -239,6 +241,10 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
                per_seed_macro={str(s): round(m, 4) for s, m in zip(seeds, mac)},
                per_target={t: round(float(v), 4) for t, v in zip(tg, pt)},
                elapsed_min=round((time.time() - t0) / 60, 1), _meta={**meta(c, seeds, split=split, n_folds=len(items), exclusions=ex, cohort_name=cohort_name), **provenance(spec.get('nbits', MORGAN_BITS), spec.get('radius', MORGAN_RADIUS), spec)})
+    if spec.get('esm'):  # composite targets the ESM pool averaged over fewer accessions than named, counted here
+        embedding('esm', c)
+        pp = EMB_PARTIAL.get('esm') or {}
+        res['n_targets_partial_pool'], res['targets_partial_pool'] = len(pp), pp
     if spec.get('k'):  # few-shot: report the requested and dropped repetitions per seed
         res['reps_requested'] = spec.get('reps', 5)
         res['n_reps_dropped'] = {str(s): sum(rep_drop.get(str(s), {}).values()) for s in seeds}

@@ -37,8 +37,8 @@ def _scale_matrix(scale, c):
     ids = [str(x) for x in np.load(_require(f'{EMB_DIR}/target_ids.npy'),
                                    allow_pickle=True)]
     pos = {t: i for i, t in enumerate(ids)}
-    M, _ = mean_pool_embeddings(P, pos, c['tg'])
-    return M
+    M, partial = mean_pool_embeddings(P, pos, c['tg'])
+    return M, partial
 
 
 def _loto_macro(X, c):
@@ -70,12 +70,14 @@ def main():
     Xm = compute_morgan(c['smi'].tolist() if hasattr(c['smi'], 'tolist') else list(c['smi']))
     t0, res = time.time(), {}
     res['morgan_only'] = _loto_macro(Xm, c)
+    partial = {}
     for scale in PLM_SCALES:
-        M = _scale_matrix(scale, c)
+        M, partial = _scale_matrix(scale, c)  # partial identical across scales (one accession map)
         res[f'esm2_{scale}'] = dict(_loto_macro(np.hstack([Xm, M]), c),
                                     emb_dim=int(M.shape[1]))
     res['_meta'] = dict(seeds=list(CANONICAL), rf=RF, scales=list(PLM_SCALES),
                         morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
+                        n_targets_partial_pool=len(partial), targets_partial_pool=partial,
                         elapsed_min=round((time.time() - t0) / 60, 1), **versions())
     json.dump(res, open(OUT, 'w'), indent=2)
     print('wrote', OUT, file=sys.stderr)

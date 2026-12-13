@@ -134,8 +134,10 @@ chemberta cohort retained model rf macro 0.665 target_se 0.0244 ap 0.6611 ap_acr
   chemberta retained model_params n_estimators=200,min_samples_leaf=3,class_weight=balanced
 morgan_esm cohort primary model rf macro 0.5803 target_se 0.0208 ap 0.5831 ap_across_seed_sd 0.008 across_seed_sd 0.0079 ap_baseline_prevalence 0.46 folds 61
   morgan_esm primary model_params n_estimators=200,min_samples_leaf=3,class_weight=balanced
+  morgan_esm primary embedding_partial_pool absent: not recorded by this artefact, which pre-dates the field; rerun the arm to record it
 morgan_esm cohort retained model rf macro 0.6401 target_se 0.0203 ap 0.637 ap_across_seed_sd 0.0131 across_seed_sd 0.0155 ap_baseline_prevalence 0.4686 folds 65
   morgan_esm retained model_params n_estimators=200,min_samples_leaf=3,class_weight=balanced
+  morgan_esm retained embedding_partial_pool absent: not recorded by this artefact, which pre-dates the field; rerun the arm to record it
 gin cohort primary model GIN macro 0.5828 target_se 0.0214 across_seed_sd 0.0126 folds 61
 gin retained absent: the graph heads are computed on the primary cohort only
 bond_mpnn cohort primary model bond-MPNN (simplified undirected bond-message network, not a directed Chemprop MPNN) macro 0.6042 target_se 0.0223 across_seed_sd 0.0125 folds 61
@@ -353,6 +355,7 @@ C4_nokinase_nobromo cohort eligible_exclusions_off n_targets 35 morgan_auroc 0.6
 provenance plm_scaling.json git_commit 79cf4cc differs from first-block commit ad86568
 git_commit 79cf4cc
 target_se absent: per-target AUROCs are not stored in this artefact
+embedding_partial_pool absent: not recorded by this artefact, which pre-dates the field; rerun experiments/script_12_plm_scaling.py to record it
 morgan_only macro_auroc 0.6121 across_seed_sd 0.0099 n_targets 61
 esm2_8M macro_auroc 0.5787 across_seed_sd 0.0174 n_targets 61 emb_dim 320
 esm2_35M macro_auroc 0.5822 across_seed_sd 0.0195 n_targets 61 emb_dim 480
@@ -379,5 +382,6 @@ cohort_sensitivity spread macro_min 0.5884 macro_max 0.6171 range 0.0287 resolut
 cohort_sensitivity resolution spread 0.0287 across settings vs the suite median interval half-width 0.0357; reference stable at this resolution
 
 provenance
-aggregate_wall_time_min 802.8 n_artefacts_timed 9
+aggregate_wall_time_min 1551.5 n_artefacts_timed 52
+n_artefacts_untimed 16: bond_mpnn.json, calibration.json, cell_1000_predictions.json, cohort_sensitivity.json, contrasts.json, corpus.json, equivalence.json, gin.json, hpo_fanova.json, hpo_trials.json, hpo_validate.json, multiplicity.json, overlap.json, retained_65_predictions.json, similarity.json, similarity_sweep.json (no elapsed time recorded: the derived-statistic passes and the graph-head arms do not time themselves, the prediction dumps are untimed, and cohort_sensitivity records elapsed per setting not an artefact aggregate)
 run_hardware graph_device cuda; host/GPU identity otherwise absent: the core artefacts record library versions and per-arm wall time but no host identifier
