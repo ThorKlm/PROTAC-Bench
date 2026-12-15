@@ -17,7 +17,7 @@ from src.engine import versions, model_for, RF, N_ESTIMATORS, MIN_SAMPLES_LEAF, 
 from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS
 RDLogger.DisableLog('rdApp.*')
 SEEDS = CANONICAL
-NJOBS = 24
+NJOBS = int(os.environ.get('PB_NJOBS', 24))  # worker count, as src/engine.py
 OUT = 'results/cohort_cells.json'
 df = pd.read_csv('data/protac_bench.csv')
 folds = json.load(open('data/loto_folds.json'))

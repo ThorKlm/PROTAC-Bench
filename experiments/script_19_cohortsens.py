@@ -29,7 +29,7 @@ SEEDS = CANONICAL
 OUT = 'results/cohort_sensitivity.json'
 PARTS = 'results/cohort_sensitivity_parts'  # per-setting cache so a long run resumes and survives a stop
 DECLARED = 'results/cell_1000.json'  # the committed reference arm over the primary cohort, reused
-MEDIAN_HALF_WIDTH = 0.0357  # the suite's reported resolution (equivalence panel median interval half-width)
+EQUIVALENCE = 'results/equivalence.json'  # the equivalence panel, read for the suite's reported resolution
 REF_SPEC = dict(morgan=True, warhead=False, admet=False, k=0, reps=5)  # the reference cell_1000 configuration
 # one factor varied at a time; the held factor stays at the declared value
 SETTINGS = [('min_n_5', dict(min_n=5, min_rate=0.1, max_rate=0.9)),
@@ -58,6 +58,7 @@ def compute(name, gates, X, Xa, dec_macro, dec_set):
 
 
 def assemble(dec, dec_macro, dec_cohort):
+    median_half_width = json.load(open(EQUIVALENCE))['resolution']['median_half_width']
     settings = {nm: json.load(open(f'{PARTS}/{nm}.json')) for nm, _ in SETTINGS}
     macros = [dec_macro] + [s['macro_auroc'] for s in settings.values()]
     spread = round(max(macros) - min(macros), 4)
@@ -71,7 +72,7 @@ def assemble(dec, dec_macro, dec_cohort):
                          'these gates are varied only for this analysis',
             non_paired_note='each setting evaluates a different set of targets, so the differences are '
                             'descriptive; no equivalence test or paired statistic applies across settings',
-            resolution_median_half_width=MEDIAN_HALF_WIDTH),
+            resolution_median_half_width=median_half_width),
         declared=dict(
             gates=dict(min_n=DEFINITION['min_n'], min_rate=DEFINITION['min_rate'],
                        max_rate=DEFINITION['max_rate']),
@@ -81,11 +82,11 @@ def assemble(dec, dec_macro, dec_cohort):
             difference_from_declared=0.0),
         settings=settings,
         spread=dict(macro_min=round(min(macros), 4), macro_max=round(max(macros), 4),
-                    range=spread, resolution_median_half_width=MEDIAN_HALF_WIDTH,
-                    stable_at_resolution=bool(spread <= MEDIAN_HALF_WIDTH)))
+                    range=spread, resolution_median_half_width=median_half_width,
+                    stable_at_resolution=bool(spread <= median_half_width)))
     json.dump(out, open(OUT, 'w'), indent=1)
     print(f'wrote {OUT}: {len(settings)} settings, declared reused; spread {spread} '
-          f'vs resolution {MEDIAN_HALF_WIDTH} stable={out["spread"]["stable_at_resolution"]}', flush=True)
+          f'vs resolution {median_half_width} stable={out["spread"]["stable_at_resolution"]}', flush=True)
 
 
 os.makedirs(PARTS, exist_ok=True)

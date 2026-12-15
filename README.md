@@ -80,7 +80,9 @@ is displayed with that qualification.
 The sklearn and XGBoost arms are bit-reproducible given a seed and independent of
 worker count. The graph arms are seed-fixed but not bit-identical, because cuDNN and
 `index_add` are nondeterministic. The reported expected calibration error is a ten-bin
-equal-width estimate with a known downward bias and sensitivity to the bin count.
+equal-width estimate; binning cancels error within a bin, so the value can understate
+the true calibration error, and it is sensitive to the bin count and to the binning
+scheme.
 
 ## Interpretation
 

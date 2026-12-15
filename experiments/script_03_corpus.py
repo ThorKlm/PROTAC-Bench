@@ -27,7 +27,7 @@ def main():
     df = c['df']
     counts = df.target_uniprot.astype(str).value_counts()
     q = np.percentile(counts.values, [25, 50, 75])
-    # the two co-primary cohorts and the base LOTO eligibility, from the released fold files
+    # the primary and retained cohorts and the base LOTO eligibility, from the released fold files
     cohorts = dict(
         loto_eligible=dict(n_targets=len(c['eligible']), source='data/loto_folds.json'),
         primary=dict(n_targets=len(c['cohort']), source='data/loto_primary_folds.json'),
