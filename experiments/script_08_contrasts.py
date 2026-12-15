@@ -169,8 +169,8 @@ def multiplicity(ct):
             rows.append(dict(comparison=nm, raw_p=None, q_value=None,
                              undefined='Wilcoxon p undefined (all paired deltas zero)'))
         else:
-            rows.append(dict(comparison=nm, raw_p=round(float(p), 6),
-                             q_value=round(float(qmap[nm]), 6),
+            rows.append(dict(comparison=nm, raw_p=float(p),
+                             q_value=float(qmap[nm]),
                              significant_unadjusted=bool(p < MULT_LEVEL),
                              significant_adjusted=bool(qmap[nm] < MULT_LEVEL)))
     return dict(procedure='Benjamini-Hochberg FDR', level=MULT_LEVEL, citation=MULT_CITE,

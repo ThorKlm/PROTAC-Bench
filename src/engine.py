@@ -164,7 +164,7 @@ def fold(c, X, Xa, item, seeds, spec, sparse=False):
         loc = np.arange(len(yte))
         au, ap, dropped_reps = [], [], 0
         for rep in range(spec.get('reps', 5)):
-            shot = (select_stratified(loc, yte, k, rng, probs) if probs is not None
+            shot = (select_stratified(loc, k, rng, probs) if probs is not None
                     else rng.choice(loc, min(k, len(loc)), replace=False))
             rest = np.setdiff1d(loc, shot)
             if len(rest) < 3 or len(np.unique(yte[rest])) < 2:

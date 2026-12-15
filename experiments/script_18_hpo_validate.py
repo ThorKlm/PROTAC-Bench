@@ -7,9 +7,9 @@ search objective. Each configuration is re-evaluated on the primary 61-fold coho
 (deduplicated, constituent-excluded, single-accession) at the canonical seeds,
 reconstructing its features and prediction head with experiments/script_15_hpo_search.py. The
 artefact records the seeds, the cohort, the number of configurations, and for each
-configuration its search objective (the primary-cohort LOTO AUROC over 61 targets it
-was selected on), its validated value on the primary cohort in the schema the engine
-emits, and their difference, with the mean difference over the validated set recorded
+configuration its search objective (the primary-cohort LOTO AUROC over the screening
+subset recorded in the study manifest), its validated value on the primary cohort in
+the schema the engine emits, and their difference, with the mean difference over the validated set recorded
 as the selection-induced optimism (the winner's curse): the direct empirical
 counterpart of the closed-form max-over-trials anchor in experiments/script_16_hpo_trials.py. A
 host without a CUDA device records the stage as an absence with its reason rather than

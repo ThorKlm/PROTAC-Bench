@@ -41,8 +41,8 @@ its second half, the hyperparameter search and selection bias, renders only unde
 and block 3 of the default document names that mode. Every supplementary arm reports
 the primary cohort, except the non-kinase subsets, which use the exclusions-off
 eligible cohort, as those rows and the block header record. The renderer writes
-one figure per core experiment to `results/figures/`, and the search figure under
-`--hpo`.
+one figure per core experiment to `results/figures/`, and the search figure whenever
+the hyperparameter artefacts are present.
 
 Every reported value is a mean over ten seeds, 42 and 0 through 8, with the
 per-seed values recorded in each artefact alongside the spread across them. The
@@ -56,8 +56,11 @@ files from the released corpus when they are absent — the leave-one-target-out
 leave-one-family-out folds — names each regeneration in the document, and verifies
 it against its recorded sha256. Every other deposited input, the embedding matrices
 included, stops the run by name when absent rather than being silently rebuilt or
-skipped. `PB_NJOBS` sets the number of worker processes for the forest arms. The
-graph-head experiments require a CUDA device and raise a named error without one.
+skipped. `PB_NJOBS` sets the number of worker processes for the forest arms; set it
+from the cgroup CPU quota in `/sys/fs/cgroup/cpu.max` rather than from `nproc`,
+which on a shared host can report several times the cores actually granted, and
+expect wall time to scale as 24 divided by the effective core count. The graph-head
+experiments require a CUDA device and raise a named error without one.
 
 Every deposited file listed in `data/croissant.json` — the corpus, ADMET scores, fold files, sequences and every embedding matrix the suite reads — is verified against its recorded sha256 when the suite first reads data, and the run fails by name on a mismatch, and by name when a non-rebuildable deposit is absent (a removed deposit is never used silently). The two rebuildable fold files (LOTO and LOFO) are additionally regenerated from the corpus when absent, named in the document, and compared against a fresh rebuild when present, failing by name if stale; the cross-publication and temporal-prospective fold files cannot be rebuilt without the unreleased `data/master_df.csv` and so stop the run by name when absent.
 
@@ -120,35 +123,33 @@ reproduces every committed value, which an audit has verified by recomputation.
     .venv/bin/python reproduce.py --hpo-search
 
 `--hpo` renders the hyperparameter-optimisation document from a search you run
-yourself: run `--hpo-search` first, which writes its studies under `data/hpo_rerun/`
-(set by `--storage-dir`, never `data/hpo/`), then point `--hpo` at that directory
-with `--hpo-dir` (the rendered document states which directory and studies it used).
-`--hpo-search` needs a CUDA device, and the finetuning levels of the search space are
-reachable only under `--enable-encoder-finetune`.
+yourself: run `--hpo-search` first, which writes its studies under `data/hpo_search/`
+(set by `--storage-dir`), never over the deposited studies in `data/hpo_rerun/`, then
+point `--hpo` at that directory with `--hpo-dir` (the rendered document states which
+directory and studies it used). `--hpo-search` needs a CUDA device, and the finetuning
+levels of the search space are reachable only under `--enable-encoder-finetune`.
 
-The search runs in two stages. The screening stage is an affordable budget of two
-studies of 500 trials each, 400 of them random; this budget is declared once as
-`N_TRIALS` (500) and `N_RANDOM` (400) in `experiments/script_15_hpo_search.py`, which the
-command-line defaults (`--n-trials`, `--n-random`) and the study manifest both read,
-so they cannot diverge. Passing
-`--screening-targets 15` scores each trial on a deterministic, recorded subset of the
-primary cohort — a uniform sample without replacement under the canonical seed, its
-rule, count and ranked identifiers stored in the study manifest — so the stage is
-cheap, while the flag absent keeps the objective on the full primary cohort. The
-screening objective is single-seed and selection-biased and so is not on the scale of
-the suite's ten-seed reference value; the validation stage, `--hpo` running
+The search runs in two stages. The screening stage is an affordable budget of two studies
+of 500 trials each, 400 of them random; this budget is declared once as `N_TRIALS` (500)
+and `N_RANDOM` (400) in `experiments/script_15_hpo_search.py`, which the command-line
+defaults (`--n-trials`, `--n-random`) and the study manifest both read, so they cannot
+diverge. Passing `--screening-targets 15` scores each trial on a deterministic, recorded
+subset of the primary cohort — a uniform sample without replacement under the canonical
+seed, its rule, count and ranked identifiers stored in the study manifest — so the stage
+is cheap, while the flag absent keeps the objective on the full primary cohort. The
+screening objective is single-seed and selection-biased and so is not on the scale of the
+suite's ten-seed reference value; the validation stage, `--hpo` running
 `experiments/script_18_hpo_validate.py`, re-evaluates the top configurations over the full
 61-target cohort at the full canonical seed list and is the comparable, reference-scale
-stage. The two deposited studies are no
-longer shipped in this code release — they predate a search-space axis and fail strict
-replay — and remain in the dataset's archival deposit at
-<https://huggingface.co/datasets/ThorKl/protac-bench>; a rerun is a fresh search, not
-a reproduction of them.
+stage. The two studies are deposited in `data/hpo_rerun/` and registered in
+`data/croissant.json`, so `--hpo` renders the document from a clone without launching a
+search; they predate a search-space axis and fail strict replay, so `--hpo-search`
+performs a fresh search rather than a reproduction of them.
 
 The molecule-encoder level that computes twenty RDKit descriptors is named `rdkit_20`
 in the search space (it was formerly mislabelled `rdkit_200`); the three committed
 hyperparameter artefacts and their rendered document still carry the old `rdkit_200`
-label because they record those gone deposited studies and are not re-run.
+label because they record the deposited studies and are not re-run.
 
 ## Directory structure
 
@@ -191,7 +192,9 @@ The dataset is described in `data/croissant.json` and released under
     data/cross_lab_folds.json, data/temporal_prospective_folds.json
                                cross-publication and temporal-prospective folds; deposited inputs built
                                from per-row publication metadata (doi, pub_year) in data/master_df.csv,
-                               which is not released, so they cannot be rebuilt or verified from the release
+                               which is not released, so they cannot be rebuilt from the release;
+                               each file's _meta records its construction rule and the deposit's
+                               metadata.csv carries the per-row DOIs
     data/target_sequences.json UniProt sequences for the targets
     data/embeddings/           deposited molecule and protein embedding matrices; a removed matrix stops the
                                run by name (experiments/script_02_build_embeddings.py rebuilds them out of band). The

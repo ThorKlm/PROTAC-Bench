@@ -1194,8 +1194,8 @@ def run_search(args):
     heads = active_levels(space, 'head_type')  # exploitation parity is across these
     quota = _head_quota(max(0, args.n_trials - args.n_random), heads)
     out_dir = args.storage_dir
-    if os.path.abspath(out_dir) == os.path.abspath('data/hpo'):
-        raise ValueError('data/hpo holds the deposited studies; a rerun must use another directory')
+    if os.path.abspath(out_dir) == os.path.abspath('data/hpo_rerun'):
+        raise ValueError('data/hpo_rerun holds the deposited studies; a rerun must use another directory')
     os.makedirs(out_dir, exist_ok=True)
     _install_release_handler()
     seeds = [args.study_seed] if args.study_seed is not None else list(STUDY)  # one named study or every declared study in turn

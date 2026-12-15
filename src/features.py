@@ -39,7 +39,7 @@ def warhead_transfer_block(X_train, X_test, y_train, k=10):
     return a.reshape(-1, 1), b.reshape(-1, 1)
 
 
-def select_stratified(test_idx, y_test, k, rng, pred_probs):
+def select_stratified(test_idx, k, rng, pred_probs):
     """Select k shots by binning on predicted probability quintiles and
     sampling proportionally to bin occupancy."""
     n_bins = 5
