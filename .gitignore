@@ -29,8 +29,9 @@ venv/
 # Local-only artefacts
 *.log
 
-# search output
-data/hpo_rerun/
+# search lock files; the studies themselves are deposited
+data/hpo_rerun/*.lock
+data/hpo_search/
 
 # cohort-sensitivity per-setting cache (intermediate; the artefact is results/cohort_sensitivity.json)
 results/cohort_sensitivity_parts/

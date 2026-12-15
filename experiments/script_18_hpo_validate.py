@@ -1,8 +1,8 @@
 """Validate the top HPO configurations from a study directory.
 
 Reads the two Optuna databases (hpo_v2_seed0/1.db) under the configured study
-directory (PB_HPO_DIR, default data/hpo_rerun; the deposited studies are no longer
-shipped), merges their completed trials, and extracts the top configurations by
+directory (PB_HPO_DIR, default data/hpo_rerun, the deposited studies), merges
+their completed trials, and extracts the top configurations by
 search objective. Each configuration is re-evaluated on the primary 61-fold cohort
 (deduplicated, constituent-excluded, single-accession) at the canonical seeds,
 reconstructing its features and prediction head with experiments/script_15_hpo_search.py. The

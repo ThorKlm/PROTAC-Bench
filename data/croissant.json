@@ -275,6 +275,24 @@
    "contentUrl": "data/embeddings/esm2_3b_targets.npy",
    "encodingFormat": "application/x-npy",
    "sha256": "9d4a09834cb7348fa4aea0e27886ebd02f71c3c0401e62ac1780d18724ea82d2"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "hpo_v2_seed0.db",
+   "name": "hpo_v2_seed0.db",
+   "description": "Optuna study 0 of the hyperparameter search: 500 trials (400 random, 100 exploitation), read by the --hpo passes.",
+   "contentUrl": "data/hpo_rerun/hpo_v2_seed0.db",
+   "encodingFormat": "application/vnd.sqlite3",
+   "sha256": "3d307929e7764979d97d9ba24dedeb39a2b209f9f5d57b2d1e57c1584c9550fb"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "hpo_v2_seed1.db",
+   "name": "hpo_v2_seed1.db",
+   "description": "Optuna study 1 of the hyperparameter search: 500 trials (400 random, 100 exploitation), read by the --hpo passes.",
+   "contentUrl": "data/hpo_rerun/hpo_v2_seed1.db",
+   "encodingFormat": "application/vnd.sqlite3",
+   "sha256": "8da88d43e044e9089cf4e84aa6de4530d920474eccabcbca3ecae7394e8c9b44"
   }
  ],
  "recordSet": [

@@ -1103,16 +1103,22 @@ if __name__ == '__main__':
     ap.add_argument('--hpo', action='store_true',
                     help='run and render only the hyperparameter-optimisation passes')
     ap.add_argument('--hpo-dir', default='data/hpo_rerun',
-                    help='directory of studies the --hpo passes read; the deposited '
-                         'studies are not shipped, so point this at a search you ran '
-                         'with --hpo-search (recorded in the rendered document)')
+                    help='directory of studies the --hpo passes read (default: the '
+                         'deposited studies, which the passes only read)')
+    ap.add_argument('--all', action='store_true',
+                    help='the default suite, then a fresh search into --storage-dir, '
+                         'then the hpo document rendered from that search')
     ap.add_argument('--hpo-search', action='store_true',
                     help='run a fresh hyperparameter search, writing studies under '
-                         'the --storage-dir (data/hpo_rerun by default, never data/hpo)')
+                         'the --storage-dir, never over the deposited studies')
     from experiments.script_15_hpo_search import add_search_args, run_search
     add_search_args(ap)
     a = ap.parse_args()
     check_python()  # the suite pins the interpreter and fails by name on a mismatch
+    if (a.all or a.hpo_search) and os.path.abspath(a.storage_dir) == os.path.abspath(a.hpo_dir):
+        raise SystemExit(
+            f'a fresh search would write into {a.storage_dir}, the directory the --hpo '
+            f'passes read; pass --storage-dir to keep the deposited studies intact')
     if a.hpo_search:
         run_search(a)
         sys.exit(0)
@@ -1179,3 +1185,13 @@ if __name__ == '__main__':
         from experiments.script_20_figures import main as render
         render()
     if a.verify_against: verify_against(a.verify_against)
+    if a.all and not a.print_only:  # the search and the hpo document, after the default suite has rendered
+        run_search(a)
+        os.environ['PB_HPO_DIR'] = a.storage_dir
+        run_pass(f'{R}/hpo_trials.json', ['experiments/script_16_hpo_trials.py'],
+                 'hpo_trials', a.resume)
+        run_pass(f'{R}/hpo_fanova.json', ['experiments/script_17_hpo_fanova.py'],
+                 'hpo_fanova', a.resume)
+        run_pass(f'{R}/hpo_validate.json', ['experiments/script_18_hpo_validate.py'],
+                 'hpo_validate', a.resume)
+        build(HPO_BLOCKS, 'reproduce_hpo')

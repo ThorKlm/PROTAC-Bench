@@ -1,7 +1,7 @@
 """fANOVA parameter importance over the two HPO studies in the study directory.
 
 Reads hpo_v2_seed0/1.db under the configured study directory (default
-data/hpo_rerun; the deposited studies are no longer shipped) and, per study,
+data/hpo_rerun, the deposited studies) and, per study,
 computes fANOVA importances
 with Optuna's evaluator. The evaluator operates over the hyperparameters defined
 in every completed trial; the conditional head-specific parameters (rf_*, xgb_*,

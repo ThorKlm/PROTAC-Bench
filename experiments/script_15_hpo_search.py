@@ -1,5 +1,5 @@
-"""HPO V2 search: the Optuna TPE search that produced the studies in
-hpo_v2_seed0/1.db, which the code release does not ship.
+"""HPO V2 search: the Optuna TPE search that produced the deposited studies in
+data/hpo_rerun (hpo_v2_seed0/1.db).
 
 The search space has four prediction heads (random forest, XGBoost, an MLP and an
 attention head), six molecular encoders, and the protein encoders: the five ESM-2
@@ -24,15 +24,15 @@ configurations over the full 61-target cohort at the full canonical seed list. T
 reachable space a run actually explored, the screening subset and the budget are
 recorded as study metadata by search_space_manifest(); levels whose inputs are
 absent are inactive by construction, never sampled, and listed there with the
-reason and the input they need. A rerun writes its studies under data/hpo_rerun/,
-never data/hpo/.
+reason and the input they need. A fresh search writes its studies under
+data/hpo_search/, never over the deposited studies.
 
 Running a fresh search needs a CUDA device and the cached embedding matrices under
 data/embeddings/. It is launched through the suite's single entry point,
 ``reproduce.py --hpo-search``, which calls run_search and writes the studies under
-data/hpo_rerun/, never data/hpo/. The feature builders (build_features) and head
-constructors (train_and_predict) are importable and are what experiments/
-hpo_validate.py reuses to validate the deposited configurations.
+data/hpo_search/, never over the deposited studies. The feature builders
+(build_features) and head constructors (train_and_predict) are importable and are
+what experiments/script_18_hpo_validate.py reuses to validate configurations.
 """
 import argparse, os, sys, time
 import numpy as np, pandas as pd, torch
@@ -1025,7 +1025,7 @@ def evaluate_trial(trial, trial_seed, device, c, df, y, targets, cohort, space, 
     return float(np.mean(list(per_target.values())))
 
 
-RERUN_DIR = 'data/hpo_rerun'  # a rerun writes here, never the deposited data/hpo/
+RERUN_DIR = 'data/hpo_search'  # a fresh search writes here, never over the deposited studies
 
 
 def run_record(device, args, heads, trials_per_head):
