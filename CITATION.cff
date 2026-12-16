@@ -2,8 +2,10 @@ cff-version: 1.2.0
 message: "If you use PROTAC-Bench, please cite the following."
 title: "PROTAC-Bench"
 version: "1.0.0"
-date-released: "2026-05-02"
-license: MIT
+date-released: "2026-12-06"
+license:
+  - MIT
+  - CC-BY-4.0
 url: "https://huggingface.co/datasets/ThorKl/protac-bench"
 authors:
   - family-names: Klamt
