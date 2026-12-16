@@ -3,7 +3,7 @@ message: "If you use PROTAC-Bench, please cite the following."
 title: "PROTAC-Bench"
 version: "1.0.0"
 date-released: "2026-05-02"
-license: CC-BY-4.0
+license: MIT
 url: "https://huggingface.co/datasets/ThorKl/protac-bench"
 authors:
   - family-names: Klamt

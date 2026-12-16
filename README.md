@@ -80,12 +80,14 @@ The `bond_mpnn` arm keeps the reverse bond and omits the initial-message residua
 it is a simplified undirected bond-message network, not Chemprop's directed MPNN, and
 is displayed with that qualification.
 
-The sklearn and XGBoost arms are bit-reproducible given a seed and independent of
-worker count. The graph arms are seed-fixed but not bit-identical, because cuDNN and
-`index_add` are nondeterministic. The reported expected calibration error is a ten-bin
-equal-width estimate; binning cancels error within a bin, so the value can understate
-the true calibration error, and it is sensitive to the bin count and to the binning
-scheme.
+The sklearn and XGBoost arms of the engine are bit-reproducible given a seed and
+independent of the worker count, which parallelises folds rather than fits; where a
+script fits forests multi-threaded the parallel float summation reorders reductions
+and values can differ at the order of 1e-16, below the reported precision. The graph
+arms are seed-fixed but not bit-identical, because cuDNN and `index_add` are
+nondeterministic. The reported expected calibration error is a ten-bin equal-width
+estimate; binning cancels error within a bin, so the value can understate the true
+calibration error, and it is sensitive to the bin count and to the binning scheme.
 
 ## Interpretation
 
@@ -94,9 +96,11 @@ and recorded absences; the reasons and claims live here, not in the document:
 
 - The declared equivalence margin (SESOI) of 0.02 AUROC is the smallest AUROC
   difference that would alter a practical held-out-target screening decision.
-- In the temporal-prospective experiment no difference against any reference is
-  supported: at the reported `target_se` over the evaluable test targets the
-  interval half-width is too wide to place the arm against any reference.
+- The temporal-prospective experiment is reported as a disclosed limit rather than
+  a result: publication years exist for 3,150 of 10,748 rows, leaving 1,866 training
+  and 132 test rows and 8 of 16 test targets evaluable, so at the reported
+  `target_se` of 0.0981 the interval half-width is 0.1923 and no difference against
+  any reference is supported.
 - The hyperparameter search detects no improvement over the reference. This is
   absence of evidence, not evidence of absence (Altman & Bland, BMJ 1995,
   doi:10.1136/bmj.311.7003.485); a target-clustered equivalence verdict is not
@@ -192,9 +196,11 @@ The dataset is described in `data/croissant.json` and released under
     data/cross_lab_folds.json, data/temporal_prospective_folds.json
                                cross-publication and temporal-prospective folds; deposited inputs built
                                from per-row publication metadata (doi, pub_year) in data/master_df.csv,
-                               which is not released, so they cannot be rebuilt from the release;
-                               each file's _meta records its construction rule and the deposit's
-                               metadata.csv carries the per-row DOIs
+                               which is not released, so they cannot be rebuilt from the release; each
+                               file's _meta records its construction rule, and every fold is checkable
+                               against the released labels: the cross-publication folds record the DOI,
+                               entry count and activity rate of each held-out paper, the temporal file
+                               its train and test counts, rates and target counts
     data/target_sequences.json UniProt sequences for the targets
     data/embeddings/           deposited molecule and protein embedding matrices; a removed matrix stops the
                                run by name (experiments/script_02_build_embeddings.py rebuilds them out of band). The
