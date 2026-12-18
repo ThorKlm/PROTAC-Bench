@@ -73,7 +73,7 @@ def main():
         raise FileNotFoundError(
             f'{FOLD_FILE} is absent. Rebuild it with '
             f'`python experiments/script_01_build_folds.py cross_lab` (needs '
-            f'data/master_df.csv), or restore the released fold file.')
+            f'data/row_provenance.csv), or restore the released fold file.')
     df = pd.read_csv('data/protac_bench.csv')
     y = df.label.values
     tg = df.target_uniprot.astype(str).values

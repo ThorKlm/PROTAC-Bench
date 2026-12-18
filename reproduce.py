@@ -16,7 +16,8 @@ R, L = 'results', []
 # artefact's commit is the reference against which later ones are compared
 PROV = {'expect_seeds': None, 'base_commit': None, 'noted': set()}
 # fold files the released corpus can rebuild; ensure_folds regenerates and names them, everything else stops by name when absent
-REBUILDABLE_FOLDS = ('data/loto_primary_folds.json', 'data/lofo_folds.json')
+REBUILDABLE_FOLDS = ('data/loto_primary_folds.json', 'data/lofo_folds.json',
+                     'data/cross_lab_folds.json', 'data/temporal_prospective_folds.json')
 REGEN = []  # fold files this run regenerated, named in the document by block_provenance
 def w(s=''): L.append(s)
 def head(num, d): w(); w(f'*** {num}: {d} ***')  # explicit block number; experiment 3 is the baseline panel, its search half under --hpo
@@ -905,24 +906,30 @@ def verify_deposited():
                                  f'deposited file has changed')
 
 def ensure_folds():
-    """The LOTO and LOFO fold files the released corpus can rebuild are handled here:
-    each is built fresh under a temporary directory. When the deposited copy is absent
-    it is regenerated and named in the document (block_provenance); when present it is
-    compared to the fresh rebuild and a stale copy fails by name. Either way the file
-    is checked against its recorded croissant sha256, failing by name on a difference,
-    so a regeneration cannot desynchronise the metadata. The cross-publication and
-    temporal fold files need the unreleased data/master_df.csv and so cannot be rebuilt;
-    their absence and hash are enforced by verify_deposited, which stops by name."""
+    """The LOTO, LOFO, cross-publication and temporal fold files the released corpus
+    can rebuild are handled here: each is built fresh under a temporary directory. When
+    the deposited copy is absent it is regenerated and named in the document
+    (block_provenance); when present it is compared to the fresh rebuild and a stale copy
+    fails by name. Either way the file is checked against its recorded croissant sha256,
+    failing by name on a difference, so a regeneration cannot desynchronise the metadata.
+    The cross-publication and temporal fold files are rebuilt from the released corpus and
+    data/row_provenance.csv (doi, pub_year); data/loto_folds.json, the base eligibility
+    input, has no builder and its absence and hash are enforced by verify_deposited, which
+    stops by name."""
     import hashlib, tempfile, shutil
     import pandas as pd
     from pathlib import Path
     from experiments.script_01_build_folds import (build_primary_folds, build_lofo_folds,
-                                         write_json)
+                                         build_cross_lab_folds, build_temporal_folds,
+                                         load_provenance, write_json)
     recorded = {o['contentUrl']: o.get('sha256')
                 for o in (json.load(open('data/croissant.json')).get('distribution') or [])}
     pub = pd.read_csv('data/protac_bench.csv')
+    prov = load_provenance(pub)
     fresh = {'data/loto_primary_folds.json': build_primary_folds(),
-             'data/lofo_folds.json': build_lofo_folds(pub)}
+             'data/lofo_folds.json': build_lofo_folds(pub),
+             'data/cross_lab_folds.json': build_cross_lab_folds(pub, prov),
+             'data/temporal_prospective_folds.json': build_temporal_folds(pub, prov)}
     with tempfile.TemporaryDirectory() as td:
         for path, payload in fresh.items():
             tmp = os.path.join(td, os.path.basename(path))

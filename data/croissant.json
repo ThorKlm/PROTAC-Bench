@@ -145,7 +145,7 @@
    "@type": "cr:FileObject",
    "@id": "cross_lab_folds.json",
    "name": "cross_lab_folds.json",
-   "description": "Within-target cross-lab fold assignments. 36 targets with >=20 entries, >=3 publications (DOIs), and both classes present. For each (target, paper) holdout where the paper has >=5 entries and both classes, test_indices are the rows matching that target and DOI; train is everything else. Used by the lab-confound analysis (results/cross_publication.json). Deposited input: it is built from the per-row publication metadata (the 'doi' column) in data/master_df.csv, which is not part of this release, so it cannot be regenerated or verified from the released corpus.",
+   "description": "Within-target cross-lab fold assignments. 36 targets with >=20 entries, >=3 publications (DOIs), and both classes present. For each (target, paper) holdout where the paper has >=5 entries and both classes, test_indices are the rows matching that target and DOI; train is everything else. Used by the lab-confound analysis (results/cross_publication.json). Rebuilt by experiments/script_01_build_folds.py from the released corpus and the per-row publication DOI in data/row_provenance.csv, and verified against its recorded sha256.",
    "contentUrl": "data/cross_lab_folds.json",
    "encodingFormat": "application/json",
    "sha256": "4deef4d98b275a01936534281bfe26d87901de5a63ffed07c7a0012e9fabf101"
@@ -154,10 +154,19 @@
    "@type": "cr:FileObject",
    "@id": "temporal_prospective_folds.json",
    "name": "temporal_prospective_folds.json",
-   "description": "Temporal prospective split. Train: rows with publication year < 2023 (1,866 entries). Test: rows with publication year == 2024 (132 entries). 2023 entries are excluded as a temporal gap year. pub_year derived from DOI mapping; rows without resolved pub_year are excluded from the split. Deposited input: pub_year derives from the per-row publication metadata in data/master_df.csv, which is not part of this release, so it cannot be regenerated or verified from the released corpus.",
+   "description": "Temporal prospective split. Train: rows with publication year < 2023 (1,866 entries). Test: rows with publication year == 2024 (132 entries). 2023 entries are excluded as a temporal gap year. pub_year derived from DOI mapping; rows without resolved pub_year are excluded from the split. Rebuilt by experiments/script_01_build_folds.py from the released corpus and the per-row publication year in data/row_provenance.csv, and verified against its recorded sha256.",
    "contentUrl": "data/temporal_prospective_folds.json",
    "encodingFormat": "application/json",
    "sha256": "3aebd616cf64860561b264728a0d13e695f37b06a7bc4cc85320b2817f0b2b25"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "row_provenance.csv",
+   "name": "row_provenance.csv",
+   "description": "Per-row publication provenance row-aligned to the corpus by pb_index: 10,748 rows with the publication DOI (populated for 3,191 rows) and publication year (populated for 3,150 rows), blank where unknown. Input to the cross-publication and temporal-prospective fold builders in experiments/script_01_build_folds.py, from which those two fold files are regenerated.",
+   "contentUrl": "data/row_provenance.csv",
+   "encodingFormat": "text/csv",
+   "sha256": "58e83d08c3bf195243ed8726bb6009c39256da0af685bedcab3b4ec5243be945"
   },
   {
    "@type": "cr:FileObject",
@@ -176,6 +185,15 @@
    "contentUrl": "data/target_sequences.json",
    "encodingFormat": "application/json",
    "sha256": "e1eb0f6d32b8e8e606e67e2cfddc487e0153b297713eb629f2ebc65e500bd20f"
+  },
+  {
+   "@type": "cr:FileObject",
+   "@id": "provenance.json",
+   "name": "provenance.json",
+   "description": "Build record for the deposited embedding matrices: the model, revision and pooling used for each, written by experiments/script_02_build_embeddings.py.",
+   "contentUrl": "data/embeddings/provenance.json",
+   "encodingFormat": "application/json",
+   "sha256": "cf3d86593bd7082dd9effcf484cea9e6fe6b1803622037ba17965c7ba391cc16"
   },
   {
    "@type": "cr:FileObject",

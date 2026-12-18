@@ -8,7 +8,8 @@
 
 The primary and LOFO folds are built from the released corpus and
 src.families.FAMILY_MAP. The cross-lab and temporal folds need the per-row
-publication metadata in data/master_df.csv; absent it, their builders raise.
+publication metadata (doi, pub_year) in data/row_provenance.csv; absent it,
+their builders raise by name.
 """
 
 import json
@@ -21,7 +22,7 @@ import pandas as pd
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = REPO_ROOT / "data"
 PUB_CSV = DATA_DIR / "protac_bench.csv"
-MASTER_CSV = DATA_DIR / "master_df.csv"
+PROV_CSV = DATA_DIR / "row_provenance.csv"
 
 sys.path.insert(0, str(REPO_ROOT))
 from src.data_utils import get_eligible_targets  # noqa: E402
@@ -35,33 +36,31 @@ TRAIN_YEAR_MAX_EXCLUSIVE = 2023  # train: pub_year < 2023
 TEST_YEAR = 2024                  # test:  pub_year == 2024
 
 
-def load_master(pub):
-    """Per-row publication metadata, aligned to the corpus. Raises by name when
-    data/master_df.csv is absent."""
-    if not MASTER_CSV.exists():
+def load_provenance(pub):
+    """Per-row publication metadata (doi, pub_year), aligned to the corpus by
+    pb_index and joined to the corpus labels and targets. Raises by name when
+    data/row_provenance.csv is absent."""
+    if not PROV_CSV.exists():
         raise FileNotFoundError(
-            f"{MASTER_CSV} is absent. The per-row publication metadata (the "
-            f"'doi' and 'pub_year' columns) is not part of the public release; "
-            f"it is required to rebuild the cross-publication and temporal fold "
-            f"files. The released fold files already carry these folds.")
-    master = pd.read_csv(MASTER_CSV, low_memory=False)
-    if len(pub) != len(master):
+            f"{PROV_CSV} is absent. The per-row publication metadata (the "
+            f"'doi' and 'pub_year' columns) is required to rebuild the "
+            f"cross-publication and temporal fold files. Restore the deposited "
+            f"file; the released fold files already carry these folds.")
+    prov = pd.read_csv(PROV_CSV)
+    if len(pub) != len(prov):
         raise RuntimeError(
             f"Row count mismatch: protac_bench.csv has {len(pub)} rows, "
-            f"master_df.csv has {len(master)} rows — fold indices would not "
+            f"row_provenance.csv has {len(prov)} rows — fold indices would not "
             f"align with the published CSV.")
-    if not (master["pb_index"].values == np.arange(len(master))).all():
-        raise RuntimeError("master_df.csv pb_index is not a 0..N-1 sequence.")
-    if not (master["target_uniprot"].fillna("").values
-            == pub["target_uniprot"].fillna("").values).all():
-        raise RuntimeError(
-            "target_uniprot mismatch between master_df.csv and protac_bench.csv "
-            "— alignment cannot be trusted.")
-    if not (master["label"].values == pub["label"].values).all():
-        raise RuntimeError(
-            "label mismatch between master_df.csv and protac_bench.csv "
-            "— alignment cannot be trusted.")
-    return master
+    if not (prov["pb_index"].values == np.arange(len(prov))).all():
+        raise RuntimeError("row_provenance.csv pb_index is not a 0..N-1 sequence.")
+    return pd.DataFrame({
+        "pb_index": prov["pb_index"].astype(int).values,
+        "doi": prov["doi"].values,
+        "pub_year": prov["pub_year"].values,
+        "target_uniprot": pub["target_uniprot"].values,
+        "label": pub["label"].values,
+    })
 
 
 def build_lofo_folds(pub: pd.DataFrame) -> dict:
@@ -133,7 +132,7 @@ def build_cross_lab_folds(pub: pd.DataFrame, master: pd.DataFrame) -> dict:
                 "min_entries_per_paper": MIN_ENTRIES_PER_PAPER,
                 "both_classes_required_in_holdout_paper": True,
             },
-            "metadata_source": "doi column from data/master_df.csv",
+            "metadata_source": "per-publication DOI assignment; test_indices index data/protac_bench.csv directly",
             "n_targets": len(eligible_targets),
             "fold_index_basis": "row index into data/protac_bench.csv (0-based)",
             "holdout_strategy": (
@@ -196,7 +195,7 @@ def build_temporal_folds(pub: pd.DataFrame, master: pd.DataFrame) -> dict:
             "split_type": "temporal_prospective",
             "train_filter": f"pub_year < {TRAIN_YEAR_MAX_EXCLUSIVE}",
             "test_filter": f"pub_year == {TEST_YEAR}",
-            "metadata_source": "pub_year column from data/master_df.csv",
+            "metadata_source": "per-entry publication year from DOI lookups; the index lists index data/protac_bench.csv directly",
             "fold_index_basis": "row index into data/protac_bench.csv (0-based)",
             "n_rows_total": int(len(master)),
             "n_rows_with_pub_year": int(pub_year.notna().sum()),
@@ -271,7 +270,7 @@ def build_suite_folds():
 
 def build_cross_lab():
     pub = pd.read_csv(PUB_CSV)
-    master = load_master(pub)
+    master = load_provenance(pub)
     cross = build_cross_lab_folds(pub, master)
     n_papers = sum(v["n_qualifying_papers"] for k, v in cross.items() if k != "_meta")
     print(f"Eligible targets: {cross['_meta']['n_targets']}, "
@@ -282,7 +281,7 @@ def build_cross_lab():
 
 def build_temporal():
     pub = pd.read_csv(PUB_CSV)
-    master = load_master(pub)
+    master = load_provenance(pub)
     temporal = build_temporal_folds(pub, master)
     print(f"Train (pub_year < 2023): {temporal['_meta']['n_train']}, "
           f"test (pub_year == 2024): {temporal['_meta']['n_test']}")
@@ -296,7 +295,7 @@ def main():
     ap.add_argument("which", nargs="?", default="suite",
                     choices=["suite", "cross_lab", "temporal"],
                     help="suite builds the LOTO and LOFO folds; cross_lab and "
-                         "temporal need data/master_df.csv")
+                         "temporal need data/row_provenance.csv")
     args = ap.parse_args()
     {"suite": build_suite_folds, "cross_lab": build_cross_lab,
      "temporal": build_temporal}[args.which]()

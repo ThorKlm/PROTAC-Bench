@@ -25,7 +25,7 @@ def main():
         raise FileNotFoundError(
             f'{FOLD_FILE} is absent. Rebuild it with '
             f'`python experiments/script_01_build_folds.py temporal` (needs '
-            f'data/master_df.csv), or restore the released fold file.')
+            f'data/row_provenance.csv), or restore the released fold file.')
     df = pd.read_csv('data/protac_bench.csv')
     f = json.load(open(FOLD_FILE))
     tr, te = np.array(f['train_indices']), np.array(f['test_indices'])

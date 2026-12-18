@@ -51,18 +51,20 @@ the few-shot arm at ten labelled shots the cohort falls from 61 targets to 56,
 because five held-out sets lose class balance once ten of their rows move into
 training; the dropped folds are named in that artefact.
 
-Before the experiments run, the entry point regenerates the two rebuildable fold
-files from the released corpus when they are absent — the leave-one-target-out and
-leave-one-family-out folds — names each regeneration in the document, and verifies
-it against its recorded sha256. Every other deposited input, the embedding matrices
-included, stops the run by name when absent rather than being silently rebuilt or
-skipped. `PB_NJOBS` sets the number of worker processes for the forest arms; set it
-from the cgroup CPU quota in `/sys/fs/cgroup/cpu.max` rather than from `nproc`,
-which on a shared host can report several times the cores actually granted, and
-expect wall time to scale as 24 divided by the effective core count. The graph-head
-experiments require a CUDA device and raise a named error without one.
+Before the experiments run, the entry point regenerates the four rebuildable fold
+files when they are absent — the leave-one-target-out, leave-one-family-out,
+cross-publication and temporal-prospective folds, the first two from the released
+corpus and the latter two from the corpus and `data/row_provenance.csv` — names each
+regeneration in the document, and verifies it against its recorded sha256. Every
+other deposited input, the embedding matrices included, stops the run by name when
+absent rather than being silently rebuilt or skipped. `PB_NJOBS` sets the number of
+worker processes for the forest arms; set it from the cgroup CPU quota in
+`/sys/fs/cgroup/cpu.max` rather than from `nproc`, which on a shared host can report
+several times the cores actually granted, and expect wall time to scale as 24
+divided by the effective core count. The graph-head experiments require a CUDA
+device and raise a named error without one.
 
-Every deposited file listed in `data/croissant.json` — the corpus, ADMET scores, fold files, sequences and every embedding matrix the suite reads — is verified against its recorded sha256 when the suite first reads data, and the run fails by name on a mismatch, and by name when a non-rebuildable deposit is absent (a removed deposit is never used silently). The two rebuildable fold files (LOTO and LOFO) are additionally regenerated from the corpus when absent, named in the document, and compared against a fresh rebuild when present, failing by name if stale; the cross-publication and temporal-prospective fold files cannot be rebuilt without the unreleased `data/master_df.csv` and so stop the run by name when absent.
+Every deposited file listed in `data/croissant.json` — the corpus, ADMET scores, fold files, sequences and every embedding matrix the suite reads — is verified against its recorded sha256 when the suite first reads data, and the run fails by name on a mismatch, and by name when a non-rebuildable deposit is absent (a removed deposit is never used silently). The four rebuildable fold files (LOTO, LOFO, cross-publication and temporal-prospective) are additionally regenerated when absent, named in the document, and compared against a fresh rebuild when present, failing by name if stale; `data/loto_folds.json`, the base LOTO eligibility input, has no builder and stops the run by name when absent.
 
 The reported cohort is `primary`: the LOTO single-accession targets with constituent
 exclusion and SMILES deduplication. The `retained` cohort — the 65 LOTO-eligible
@@ -194,13 +196,16 @@ The dataset is described in `data/croissant.json` and released under
     data/loto_primary_folds.json, data/lofo_folds.json
                                primary LOTO and leave-one-family-out folds (built by experiments/script_01_build_folds.py)
     data/cross_lab_folds.json, data/temporal_prospective_folds.json
-                               cross-publication and temporal-prospective folds; deposited inputs built
-                               from per-row publication metadata (doi, pub_year) in data/master_df.csv,
-                               which is not released, so they cannot be rebuilt from the release; each
-                               file's _meta records its construction rule, and every fold is checkable
-                               against the released labels: the cross-publication folds record the DOI,
-                               entry count and activity rate of each held-out paper, the temporal file
-                               its train and test counts, rates and target counts
+                               cross-publication and temporal-prospective folds; rebuilt from the released
+                               corpus and data/row_provenance.csv by experiments/script_01_build_folds.py and
+                               verified against their recorded sha256; each file's _meta records its
+                               construction rule, and every fold is checkable against the released labels:
+                               the cross-publication folds record the DOI, entry count and activity rate of
+                               each held-out paper, the temporal file its train and test counts, rates and
+                               target counts
+    data/row_provenance.csv    per-row publication DOI and year, row-aligned to the corpus by pb_index
+                               (doi for 3,191 rows, pub_year for 3,150, blank where unknown); the input the
+                               two publication-based fold builders read
     data/target_sequences.json UniProt sequences for the targets
     data/embeddings/           deposited molecule and protein embedding matrices; a removed matrix stops the
                                run by name (experiments/script_02_build_embeddings.py rebuilds them out of band). The
@@ -223,3 +228,12 @@ and `Rostlab/prot_t5_xl_uniref50` (revision
 the deposited search used, so these canonical ones may differ. The code is released
 under the terms in `LICENSE`.
 
+`data/row_provenance.csv` is the released slice of a larger recovered provenance
+chain — the extraction scripts, intermediate tables and raw LLM outputs — deposited at
+`ThorKl/vast-manifests` under `protac-bench/metadata_provenance/` and deliberately kept
+out of this code release. That deposit includes a `metadata.csv` whose cell-line field is
+partly LLM-derived: it was extracted with two models, which agreed on 0.9608 of the 4,033
+cell lines and 0.9988 of the 2,537 timepoints where both answered. Its `readout_method`
+field is effectively single-model — one model supplies 88.4% of the values — with 0.8033
+agreement on the overlap where both answered. No released result consumes either field;
+`metadata.csv` is not part of this code release.
