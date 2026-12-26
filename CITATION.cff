@@ -1,12 +1,9 @@
 cff-version: 1.2.0
 message: "If you use PROTAC-Bench, please cite the following."
 title: "PROTAC-Bench"
-version: "1.0.0"
-date-released: "2026-12-06"
-license:
-  - MIT
-  - CC-BY-4.0
-url: "https://huggingface.co/datasets/ThorKl/protac-bench"
+version: "2.0.0-dev"
+license: MIT
+url: "https://github.com/ThorKlm/PROTAC-Bench"
 authors:
   - family-names: Klamt
     given-names: Thor
@@ -22,7 +19,7 @@ authors:
     orcid: "https://orcid.org/0000-0002-5993-5906"
 preferred-citation:
   type: article
-  title: "Decomposing the Generalization Gap in PROTAC Activity Prediction: Variance Attribution and the Inter-Laboratory Ceiling"
+  title: "Decomposing the Generalization Gap in PROTAC Activity Prediction: Variance Attribution and the Cross-Publication Transfer Gap"
   year: 2026
   authors:
     - family-names: Klamt
