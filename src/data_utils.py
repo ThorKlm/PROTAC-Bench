@@ -36,23 +36,45 @@ def get_eligible_targets(df, min_n=10, min_rate=0.1, max_rate=0.9):
 
 
 def mean_pool_embeddings(P, pos, targets):
-    """Per-target protein block: average the deposited rows for each composite
-    key's constituent accessions; returns the matrix and, for each key pooled
-    over a subset of its accessions, the accessions absent from the matrix."""
-    M = np.zeros((len(targets), P.shape[1]), dtype=np.float32)
-    partial = {}
+    """Average all constituent accession vectors."""
+    if P.ndim != 2 or len(pos) != len(P) or not np.isfinite(P).all():
+        raise ValueError("Invalid protein embedding matrix")
+
+    M = np.empty((len(targets), P.shape[1]), dtype=np.float32)
+
     for i, t in enumerate(targets):
-        acc = str(t).split('/')
-        js = [pos[u] for u in acc if u in pos]
-        if not js:
-            raise KeyError(f'no protein embedding row for any accession of {t!r}')
-        if len(js) < len(acc):
-            partial[str(t)] = [u for u in acc if u not in pos]
-        M[i] = P[js].mean(axis=0)
-    return M, partial
+        acc = str(t).split("/")
+        missing = [u for u in acc if u not in pos]
+
+        if missing:
+            raise KeyError(f"{t}: missing embeddings {missing}")
+
+        M[i] = P[[pos[u] for u in acc]].mean(axis=0)
+
+    return M
 
 
-def load_admet(path='data/admet_scores.csv'):
-    """Precomputed ADMET scores, shape (n, 7)."""
+def admet_ai_columns():
+    """The endpoints the registered block carries, in order, read from the
+    builder's own ENDPOINTS table so the loader and the builder cannot diverge."""
+    from experiments.script_22_admet_ai import RETAINED
+    return tuple(RETAINED)
+
+
+def load_admet_ai(path='data/admet_ai_2_0_1_predicted_properties.csv'):
+    """The ADMET-AI 2.0.1 predicted-property block, shape (n, 6).
+
+    The columns are checked by name and in order against the builder's retained
+    endpoints: a renamed, reordered, missing or additional column is a different
+    feature block, and every arm that reads this matrix addresses its columns by
+    position alone, so a mismatch is named here rather than fitted."""
     df = pd.read_csv(path)
+    declared, got = admet_ai_columns(), tuple(df.columns)
+    if got != declared:
+        raise ValueError(
+            f'{path}: the ADMET-AI block must be the {len(declared)} declared '
+            f'endpoints in order {list(declared)}, but the file carries '
+            f'{len(got)} columns {list(got)} '
+            f'(missing {sorted(set(declared) - set(got))}, '
+            f'unexpected {sorted(set(got) - set(declared))})')
     return df.values.astype(np.float32)

@@ -13,6 +13,15 @@ import pandas as pd
 DEFINITION = dict(cohort='loto_single_accession', min_n=10, min_rate=0.1,
                   max_rate=0.9, constituent_excluded=True, smiles_dedup=True)
 
+CONSTITUENT_EFFECT = ('the accession rule removes a training row only when its target '
+                      'shares an accession with a held-out target without being that '
+                      'target. With composite_targets empty it is the identity on every '
+                      'fold held out by target, so on those folds this cohort differs '
+                      'from the exclusions-off cohort by SMILES deduplication alone; it '
+                      'removes rows on a fold whose held-out set spans several targets, '
+                      'which here is the three E3-ligase folds, CRBN, VHL and a '
+                      'residual Other group, where the arm sets constituent=False')
+
 def load(data='data/protac_bench.csv', folds='data/loto_folds.json', gates=None):
     df = pd.read_csv(data)
     tg = df.target_uniprot.astype(str).values
@@ -29,7 +38,12 @@ def load(data='data/protac_bench.csv', folds='data/loto_folds.json', gates=None)
     return dict(df=df, tg=tg, smi=smi, y=y, cons=cons, cohort=cohort,
                 eligible=eligible, gates=gates)
 
-def train_mask(te, c, constituent=True, dedup=True):
+def composite_targets(c):
+    """Corpus targets whose label carries more than one accession: the targets on
+    which the accession rule can remove a row a held-out mask would keep."""
+    return sorted(t for t, a in c['cons'].items() if len(a) > 1)
+
+def train_mask(te, c, constituent=True, dedup=True, family=False):
     """Training rows for an arbitrary held-out mask.
 
     Both exclusions are relative to the held-out set rather than to a single
@@ -45,6 +59,13 @@ def train_mask(te, c, constituent=True, dedup=True):
         tr = ~np.isin(c['tg'], [u for u, a in c['cons'].items() if a & held])
     if dedup:
         tr = tr & ~np.isin(c['smi'], c['smi'][te])
+    if family:
+        from src.families import FAMILY_MAP
+        groups = np.array([FAMILY_MAP[t] for t in c['tg']])
+        held = set(groups[te])
+        if len(held) != 1 or "Other" in held:
+            raise ValueError("Invalid held-out family")
+        tr &= ~np.isin(groups, list(held))
     return tr
 
 def masks(t, c, **kw):
@@ -75,7 +96,9 @@ def folds_e3(c):
     return [(g, e == g) for g in sorted(set(e))]
 
 def meta(c, seeds, split=None, n_folds=None, exclusions=None, cohort_name=None):
-    m = dict(seeds=list(seeds), n_targets=len(c['cohort']), **DEFINITION)
+    m = dict(seeds=list(seeds), n_targets=len(c['cohort']), **DEFINITION,
+             composite_targets=composite_targets(c),
+             constituent_exclusion_effect=CONSTITUENT_EFFECT)
     if c.get('gates'): m.update(c['gates'])  # record varied gates; DEFINITION stays the primary default
     if split: m['cohort'] = split
     if cohort_name: m['cohort_name'] = cohort_name
@@ -83,4 +106,6 @@ def meta(c, seeds, split=None, n_folds=None, exclusions=None, cohort_name=None):
     if exclusions is not None:
         m['constituent_excluded'] = bool(exclusions.get('constituent', True))
         m['smiles_dedup'] = bool(exclusions.get('dedup', True))
+    if exclusions is not None and exclusions.get('family'):
+        m['family_excluded'] = True
     return m

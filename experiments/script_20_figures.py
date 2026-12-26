@@ -1,153 +1,457 @@
-"""Figures for the reproduced suite: one per core experiment, read from results/.
-
-The default run writes five figures, one per core experiment; the search half of
-experiment 3 (hyperparameter search) renders only under --hpo, so its figure is
-written there."""
-import glob, json, os
+"""Manuscript figures from the same-run artefacts."""
+import json
+import sys
+from pathlib import Path
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.seeds import CANONICAL, STUDY
 
-R, OUT = 'results', 'results/figures'
-plt.rcParams.update({'figure.dpi': 150, 'font.size': 8, 'axes.spines.top': False,
-                     'axes.spines.right': False, 'axes.grid': True, 'grid.alpha': 0.25,
-                     'grid.linewidth': 0.5, 'legend.frameon': False,
-                     'savefig.bbox': 'tight'})
-C = ['#1f4e79', '#c0504d', '#4f81bd', '#9bbb59', '#8064a2']
+R = Path('results')
+OUT = R / 'figures'
+SEEDS = tuple(map(str, CANONICAL))
+BLUE, LIGHT_BLUE, ORANGE, LIGHT_ORANGE, GREY = (
+    '#2166AC', '#92C5DE', '#E08214', '#FDD49E', '#999999')
+# the fourth rung is the primary cohort, whose only exclusion that moves a
+# training row on a target-held-out fold is the SMILES rule (src.cohort
+# CONSTITUENT_EFFECT), so the label names that rule and not a plural set
+PROTOCOLS = ('Random CV', 'Scaffold CV', 'LOTO', 'LOTO + compound dedup')
+COLORS = (BLUE, LIGHT_BLUE, ORANGE, LIGHT_ORANGE)
+# every figure and the figure_statistics key holding the values it draws; main()
+# asserts the mapping is onto, so a figure cannot be added without its statistics
+FIGURE_STATISTICS = {
+    'protocol_ladder.pdf': 'protocols', 'equivalence.pdf': 'equivalence',
+    'contribution_budget.pdf': 'contributions', 'hpo_trials.pdf': 'hpo_trials',
+    'hpo.pdf': 'hpo', 'calibration.pdf': 'calibration', 'lofo.pdf': 'lofo',
+}
+ARMS = {
+    'cell_1000': 'RF / Morgan', 'xgb_morgan': 'XGBoost / Morgan',
+    'knn_morgan': 'kNN / Morgan', 'chemberta': 'RF / ChemBERTa',
+    'morgan_esm': 'RF / Morgan + ESM-2', 'gin': 'GIN',
+    'bond_mpnn': 'Bond-MPNN'
+}
+plt.rcParams.update({
+    'font.size': 11, 'font.family': 'sans-serif',
+    'axes.linewidth': 1.2, 'xtick.major.width': 1, 'ytick.major.width': 1,
+    'axes.spines.top': False, 'axes.spines.right': False,
+    'figure.dpi': 300, 'savefig.bbox': 'tight', 'savefig.pad_inches': 0.1,
+    'pdf.fonttype': 42, 'ps.fonttype': 42
+})
+
 
 def load(name):
-    p = os.path.join(R, name)
-    return json.load(open(p)) if os.path.exists(p) else None
+    with (R / name).open() as f:
+        d = json.load(f)
+    if not isinstance(d, dict) or not d or d.get('absent'):
+        raise ValueError(f'Incomplete result: {name}')
+    return d
+
 
 def save(fig, name):
-    p = os.path.join(OUT, name)
-    # drop the embedded PDF creation timestamp so the output is byte-reproducible
-    fig.savefig(p, metadata={'CreationDate': None}); plt.close(fig); print('wrote', p)
+    fig.savefig(OUT / name, metadata={'CreationDate': None, 'ModDate': None})
+    plt.close(fig)
+    print('wrote', OUT / name)
 
-def resource():
-    c = load('corpus.json')
-    comp = (c or {}).get('target_family', {}).get('composition')
-    if not comp: return
-    items = sorted(comp.items(), key=lambda z: z[1])
-    fig, ax = plt.subplots(figsize=(4.0, 3.2))
-    y = np.arange(len(items))
-    ax.barh(y, [n for _, n in items], color=C[0])
-    ax.set_yticks(y); ax.set_yticklabels([k for k, _ in items], fontsize=6)
-    ax.set_xlabel('targets evaluable under LOTO')
-    save(fig, 'resource.pdf')
+
+def panel(ax, letter, title):
+    ax.set_title(f'{letter}  {title}', loc='left', fontweight='bold', fontsize=11, pad=8)
+
+
+def matrix(rows, targets, field=None):
+    if set(rows) != set(SEEDS):
+        raise ValueError('Noncanonical figure seeds')
+    if not targets or any(not set(targets) <= set(rows[s]) for s in SEEDS):
+        raise ValueError('Incomplete figure targets')
+    a = np.array([[rows[s][t][field] if field else rows[s][t]
+                   for t in targets] for s in SEEDS], float)
+    if not np.isfinite(a).all():
+        raise ValueError('Nonfinite figure value')
+    return a
+
+
+def common_targets(ds):
+    sets = [set(d['per_seed'][s]) for d in ds for s in SEEDS]
+    targets = sorted(set.intersection(*sets))
+    if len(targets) < 2:
+        raise ValueError('Fewer than two common targets')
+    return targets
+
+
+def summary(a):
+    values = a.mean(axis=1)
+    return dict(mean=float(values.mean()), seed_sd=float(values.std(ddof=1)),
+                n_targets=a.shape[1], n_seeds=a.shape[0],
+                per_seed_mean=values.tolist())
+
 
 def protocol_ladder():
-    pr, dd, rt = load('protocols.json'), load('cell_1000.json'), load('retained_65.json')
-    if not (pr and dd and rt): return
-    rows = [(k, pr['aggregate'][k]['pooled_mean'], pr['aggregate'][k]['across_seed_sd'])
-            for k in sorted(pr['aggregate'])]
-    rows += [('loto_retained', rt['macro_auroc'], rt['target_se']),
-             ('loto_dedup', dd['macro_auroc'], dd['target_se'])]
-    sw = load('similarity_sweep.json')  # second panel: the similarity-resolution sweep
-    fig, axes = plt.subplots(1, 2 if sw else 1, figsize=(7.4 if sw else 4.4, 2.6))
-    ax = axes[0] if sw else axes
-    x = np.arange(len(rows))
-    ax.bar(x, [r[1] for r in rows], yerr=[r[2] for r in rows], capsize=2,
-           color=[C[0]] * (len(rows) - 2) + [C[1], C[1]])
-    ax.set_xticks(x); ax.set_xticklabels([r[0] for r in rows], rotation=35, ha='right')
-    ax.axhline(0.5, color='k', lw=0.6, ls=':'); ax.set_ylabel('AUROC')
-    if sw:
-        thr = [float(t) for t in sw['_meta']['thresholds']]
-        for i, (key, lab) in enumerate((('random_cv_retained', 'random CV'),
-                                        ('scaffold_cv_retained', 'scaffold CV'),
-                                        ('loto_retained', 'LOTO'))):
-            fg = sw[key]['frac_ge']
-            axes[1].plot(thr, [fg[str(t)] for t in thr], marker='o', ms=3, lw=1,
-                         color=C[i], label=lab)
-        axes[1].set_xlabel('max Tanimoto ceiling'); axes[1].set_ylabel('fraction at or above')
-        axes[1].legend(fontsize=6)
+    ref = load('cell_1000.json')
+    targets = sorted(ref['per_target'])
+    data = {}
+    fig, (a, b) = plt.subplots(1, 2, figsize=(12.6, 4.1),
+                                gridspec_kw={'width_ratios': [1.6, 1]})
+    for i, (name, stem, ordinary) in enumerate((
+        ('RF / Morgan', 'cell_1000', 'retained'),
+        ('XGBoost / Morgan', 'xgb_morgan', 'xgb_morgan__retained')
+    )):
+        pr = load(('protocols' if i == 0 else 'protocols_xgb') + '.json')['per_seed']
+        rows = [matrix({s: pr[k][s]['per_target'] for s in SEEDS}, targets)
+                for k in ('random_retained', 'scaffold_retained')]
+        rows += [matrix(load(n + '.json')['per_seed'], targets, 'auroc')
+                 for n in (ordinary, stem)]
+        data[name] = {}
+        for j, (label, values, color) in enumerate(zip(PROTOCOLS, rows, COLORS)):
+            stats = summary(values)
+            data[name][label] = stats
+            x = i + (j-1.5)*.19
+            m, sd = stats['mean'], stats['seed_sd']
+            a.bar(x, m, .17, yerr=sd, color=color, edgecolor='black',
+                  linewidth=.6, capsize=2, label=label if i == 0 else None)
+            a.scatter(x + np.linspace(-.055, .055, len(targets)), values.mean(axis=0),
+                      s=8, c=color, edgecolors='black', linewidths=.2, alpha=.55, zorder=5)
+            a.text(x, m+sd+.02, f'{m:.3f}', ha='center', fontsize=8, fontweight='bold')
+    panel(a, 'A', 'Performance across protocols')
+    a.axhline(.5, color=GREY, ls='--', lw=.6)
+    a.set_xticks([0,1], list(data))
+    a.set_ylim(0, 1.12)
+    a.set_ylabel('Macro AUROC')
+    a.legend(fontsize=8, loc='lower center', ncol=2, framealpha=.9)
+    a.set_xlabel(f'{len(targets)} targets, {len(SEEDS)} seeds; mean ± SD')
+    sim = load('similarity.json')['primary_cohort']
+    if sim['targets'] != targets or sim['cv_seed'] != CANONICAL[0]:
+        raise ValueError('Similarity cohort or seed mismatch')
+    simstats = {}
+    for key, label, color in zip(('random_cv_retained', 'scaffold_cv_retained',
+                                 'loto_retained', 'loto_dedup'), PROTOCOLS, COLORS):
+        row = sim['series'][key]
+        v = np.asarray(row['values'], float)
+        if len(v) != row['n'] or not np.isfinite(v).all() or np.any((v<0)|(v>1)):
+            raise ValueError('Invalid similarity values')
+        simstats[label] = dict(n=len(v), mean=float(v.mean()), median=float(np.median(v)),
+                               max=float(v.max()), frac_eq_1=float((v==1).mean()),
+                               frac_ge_090=float((v>=.9).mean()))
+        b.hist(v, bins=np.linspace(0,1,40), density=True, histtype='step',
+               linewidth=1.5, color=color, label=f'{label} ({v.mean():.3f})')
+    sizes = {v['n'] for v in simstats.values()}
+    if len(sizes) != 1:
+        raise ValueError('Unequal similarity denominators')
+    panel(b, 'B', 'Train-test molecular overlap')
+    b.set(xlabel='Max Tanimoto to nearest training neighbour', ylabel='Density', xlim=(0,1))
+    b.legend(fontsize=8, title='Mean Tanimoto', framealpha=.9)
+    b.text(.5, -.24, f'{sizes.pop()} test records; CV seed {sim["cv_seed"]}',
+           transform=b.transAxes, ha='center', fontsize=8)
+    fig.tight_layout()
     save(fig, 'protocol_ladder.pdf')
+    return dict(targets=targets, performance=data, similarity=simstats)
 
-def architecture_panel():
-    names = ('cell_1000', 'xgb_morgan', 'knn_morgan', 'chemberta', 'morgan_esm',
-             'gin', 'bond_mpnn')
-    ds = [(n, load(f'{n}.json')) for n in names]
-    ds = [(n, d) for n, d in ds if d and not d.get('absent')]
-    if not ds: return
-    fig, ax = plt.subplots(figsize=(4.2, 2.6))
-    x = np.arange(len(ds))
-    ax.bar(x, [d['macro_auroc'] for _, d in ds], yerr=[d['target_se'] for _, d in ds],
-           capsize=2, color=C[0])
-    ax.set_xticks(x)
-    # bond-MPNN is a simplified undirected bond-message net; a display label, not a stored key
-    lbl = lambda n, d: ((d.get('_meta') or {}).get('model')
-                        or (d.get('spec') or {}).get('architecture') or n)
-    ax.set_xticklabels(['bond-MPNN\n(undirected)' if lbl(n, d) == 'bond-MPNN' else lbl(n, d)
-                        for n, d in ds], rotation=20, ha='right')
-    ax.axhline(0.5, color='k', lw=0.6, ls=':'); ax.set_ylabel('macro AUROC')
-    save(fig, 'architecture_panel.pdf')
 
-def hpo():
-    d = load('hpo_trials.json')
-    ph = (d or {}).get('per_head')
-    if not ph: return
-    heads = sorted(ph)
-    fig, ax = plt.subplots(figsize=(3.6, 2.6))
-    x, wd = np.arange(len(heads)), 0.4
-    ax.bar(x - wd / 2, [ph[h]['mean_auroc'] for h in heads], wd, color=C[0], label='mean')
-    ax.bar(x + wd / 2, [ph[h]['max_auroc'] for h in heads], wd, color=C[1], label='max')
-    ax.set_xticks(x); ax.set_xticklabels(heads, rotation=20, ha='right')
-    ax.set_ylabel('trial AUROC'); ax.legend()
-    save(fig, 'hpo.pdf')
+def equivalence():
+    eq = load('equivalence.json')
+    ref, m = eq['reference'], eq['sesoi']
+    rows = sorted(eq['comparisons'], key=lambda r: r['delta'])
+    names = [r['comparison'].removesuffix('_vs_' + ref) for r in rows]
+    if ref != 'cell_1000' or set(names) != set(ARMS)-{ref}:
+        raise ValueError('Incomplete equivalence panel')
+    n = {r['n_targets'] for r in rows}
+    if len(n) != 1:
+        raise ValueError('Unequal equivalence cohorts')
+    n_targets = n.pop()
+    fig, ax = plt.subplots(figsize=(7.5,3.8))
+    y = np.arange(len(rows))
+    ax.axvspan(-m, m, color=LIGHT_BLUE, alpha=.45, lw=0)
+    ax.axvline(0, color=GREY, ls='--', lw=.8)
+    for yi, r in zip(y, rows):
+        lo, hi = r['ci90']
+        verdict = 'equivalent' if lo > -m and hi < m else (
+            'different' if lo > m or hi < -m else 'inconclusive')
+        if r['verdict'] != verdict:
+            raise ValueError('Equivalence verdict mismatch')
+        ax.hlines(yi, lo, hi, color=BLUE, lw=1.2)
+        ax.plot(r['delta'], yi, 'o', color=BLUE, mec='black', mew=.5, ms=5)
+        ax.text(1.035, yi, verdict.capitalize(), transform=ax.get_yaxis_transform(),
+                va='center', fontsize=9)
+    limit = max(m*1.35, max(abs(v) for r in rows for v in r['ci90'])*1.12)
+    ax.set_xlim(-limit,limit)
+    ax.set_yticks(y, [ARMS[k] for k in names])
+    ax.set_xlabel(f'Paired Δ AUROC vs RF / Morgan (90% interval; margin ±{m:g})')
+    ax.set_title(f'{n_targets} targets, {len(SEEDS)} seeds; target-clustered intervals', fontsize=9)
+    fig.subplots_adjust(left=.30,right=.78,bottom=.18)
+    save(fig, 'equivalence.pdf')
+    drawn = {names[i]: dict(delta=r['delta'], ci90=r['ci90'], verdict=r['verdict'])
+             for i, r in enumerate(rows)}
+    return dict(reference=ref, sesoi=m, n_targets=n_targets,
+                order=names, comparisons=drawn,
+                verdicts={v: sum(d['verdict'] == v for d in drawn.values())
+                          for v in ('equivalent', 'inconclusive', 'different')},
+                n_comparisons=len(drawn))
+
 
 def contribution_budget():
-    fs = sorted(glob.glob(f'{R}/cell_[01][01][01][01].json'))
-    pts = [(0, 'cell_1110'), (1, 'fewshot_k1'), (3, 'fewshot_k3'),
-           (5, 'cell_1111'), (10, 'fewshot_k10')]
-    fd = [(k, load(f'{f}.json')) for k, f in pts]; fd = [(k, d) for k, d in fd if d]
-    if not (fs and fd): return
-    cells = [(os.path.basename(p)[5:9], json.load(open(p))) for p in fs]
-    cells.sort(key=lambda z: z[1]['macro_auroc'])
-    lab = ['morgan', 'warhead', 'admet', 'shots']
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.0, 2.8))
-    x = np.arange(len(cells))
-    a1.bar(x, [d['macro_auroc'] for _, d in cells], yerr=[d['target_se'] for _, d in cells],
-           capsize=2, color=C[2])
-    a1.set_xticks(x)
-    a1.set_xticklabels(['+'.join(l for l, b in zip(lab, c) if b == '1') or 'none'
-                        for c, _ in cells], rotation=40, ha='right', fontsize=6)
-    a1.set_ylabel('macro AUROC')
-    a2.errorbar([k for k, _ in fd], [d['macro_auroc'] for _, d in fd],
-                yerr=[d['target_se'] for _, d in fd], marker='o', ms=3, lw=1,
-                capsize=2, color=C[0])
-    a2.set_xlabel('labelled shots per target'); a2.set_ylabel('macro AUROC')
-    save(fig, 'contribution_budget.pdf')
+    cells = {key: load(f'cell_{key}.json') for key in
+             ('1000','1001','1010','1011','1100','1101','1110','1111')}
+    targets = common_targets(list(cells.values()))
+    scores = {k: matrix(d['per_seed'], targets, 'auroc') for k,d in cells.items()}
+    gains = {k: scores[k] - matrix(d['per_seed'], targets, 'zero_shot_auroc')
+             for k,d in cells.items() if k.endswith('1')}
+    # T/A on common zero-shot query sets; K against its own matched query.
+    # keyed on the factor names used everywhere else; the axis labels, which
+    # contain newlines, are carried separately so they never enter a dict key
+    # and thence a flattened field path in the reproduction document.
+    factors = {
+        'fewshot_k5': np.mean(list(gains.values()), axis=0),
+        'admet_ai': np.mean([scores['1010']-scores['1000'], scores['1110']-scores['1100']], axis=0),
+        'activity_transfer': np.mean([scores['1100']-scores['1000'], scores['1110']-scores['1010']], axis=0)
+    }
+    FACTOR_LABELS = {'fewshot_k5': 'Few-shot\n(k=5)', 'admet_ai': 'ADMET-AI',
+                     'activity_transfer': 'Activity\ntransfer'}
+    fig, (a,b) = plt.subplots(1,2,figsize=(12.6,3.8))
+    fstats = {}
+    for i, (name, values) in enumerate(factors.items()):
+        s = fstats[name] = summary(values)
+        m, sd = s['mean'], s['seed_sd']
+        a.bar(i,m,width=.65,yerr=sd,capsize=4,color=COLORS[i],edgecolor='black',linewidth=.6)
+        a.scatter(i+np.linspace(-.18,.18,len(targets)),values.mean(axis=0),
+                  s=12,c='black',alpha=.5,zorder=5)
+        a.annotate(f'{m:+.4f}', (i,max(0,m+sd,values.mean(axis=0).max())), xytext=(0,5), textcoords='offset points',
+                   ha='center',fontweight='bold',fontsize=8)
+    a.set_xticks(range(len(factors)),[FACTOR_LABELS[k] for k in factors])
+    a.set_ylabel('Paired Δ AUROC')
+    a.axhline(0,color=GREY,lw=.7)
+    a.set_xlabel(f'{len(targets)} common targets; {len(SEEDS)} seeds')
+    a.margins(y=.16)
+    panel(a,'A','Morgan-anchored contributions')
+
+    ks = (1,3,5,10)
+    band = [load(n+'.json') for n in ('fewshot_k1','fewshot_k3','cell_1111','fewshot_k10')]
+    random = [load(f'fewshot_k{k}_random.json') for k in ks]
+    shared = common_targets(band+random)
+    kstats = {}
+    for label, ds, color, marker in (('Probability-banded',band,BLUE,'o'),
+                                     ('Random',random,ORANGE,'s')):
+        stats = [summary(matrix(d['per_seed'],shared,'auroc') -
+                         matrix(d['per_seed'],shared,'zero_shot_auroc')) for d in ds]
+        kstats[label] = dict(zip(map(str,ks),stats))
+        b.errorbar(ks,[s['mean'] for s in stats],yerr=[s['seed_sd'] for s in stats],
+                   marker=marker,color=color,capsize=3,mec='black',mew=.5,lw=1.5,label=label)
+    b.axhline(0,color=GREY,ls='--',lw=.8)
+    b.set_xticks(ks)
+    b.set(xlabel=f'Labelled shots per target ({len(shared)} common targets, {len(SEEDS)} seeds)',
+          ylabel='Matched-query AUROC gain')
+    b.legend(fontsize=8,framealpha=.9)
+    panel(b,'B','Few-shot learning')
+    fig.tight_layout()
+    save(fig,'contribution_budget.pdf')
+    return dict(factor_targets=targets, factor_estimates=fstats,
+                factor_definition='T and A: zero-shot Morgan pairs; K: within-cell matched query',
+                fewshot_targets=shared, fewshot=kstats)
+
+
+def hpo_trials():
+    d=load('hpo_trials.json')
+    rows=d['completed_trials']
+    if len(rows)!=d['n_completed'] or set(r['seed'] for r in rows)!=set(STUDY):
+        raise ValueError('Incomplete HPO trials')
+    params=('head_type','mol_encoder','prot_encoder','fragment_mode','normalize','activity_transfer')
+    fig, axes=plt.subplots(2,3,figsize=(11.5,6.0),sharey=True)
+    colors=('#FFD932','#FFA411','#0FB7FF','#4470FF')
+    for ax,p in zip(axes.flat,params):
+        cats=sorted({str(r['params'][p]) for r in rows})
+        for i,(seed,phase) in enumerate((s,ph) for s in STUDY for ph in ('random','exploit')):
+            rr=[r for r in rows if r['seed']==seed and r['phase']==phase]
+            x=np.array([cats.index(str(r['params'][p])) for r in rr],float)
+            offsets=np.random.RandomState(CANONICAL[0]).uniform(-.22,.22,len(rr))
+            ax.scatter(x+offsets,[r['auroc'] for r in rr],s=4,alpha=.75,c=colors[i],
+                       edgecolors='none',rasterized=True,label=f'Seed {seed} {phase}')
+        ax.set_xticks(range(len(cats)),cats,rotation=35,ha='right',fontsize=8)
+        ax.set_title(p,fontsize=10)
+        ax.grid(axis='y',linestyle=':',linewidth=.4,alpha=.5)
+    for ax in axes[:,0]:
+        ax.set_ylabel('Screening AUROC')
+    handles,labels=axes[0,0].get_legend_handles_labels()
+    fig.legend(handles,labels,ncol=4,loc='lower center',fontsize=9,frameon=False)
+    fig.tight_layout(rect=(0,.08,1,1))
+    save(fig,'hpo_trials.pdf')
+    # the panels draw one point per completed trial; the statistics record, per
+    # parameter and per drawn category, the trials in it and their screening AUROC
+    stats={}
+    for p in params:
+        cats=sorted({str(r['params'][p]) for r in rows})
+        stats[p]={}
+        for cat in cats:
+            v=np.array([r['auroc'] for r in rows if str(r['params'][p])==cat],float)
+            stats[p][cat]=dict(n=int(len(v)),mean=float(v.mean()),
+                               median=float(np.median(v)),min=float(v.min()),
+                               max=float(v.max()))
+    return dict(parameters=list(params),n_completed_trials=len(rows),
+                seeds=sorted(STUDY),
+                phases=sorted({r['phase'] for r in rows}),
+                by_parameter=stats,
+                series='one series per (seed, phase), jittered on the categorical '
+                       'axis with a fixed random state; the jitter is cosmetic and '
+                       'carries no value')
+
+
+def hpo():
+    d=load('hpo_fanova.json')
+    keys=d['consensus']['ranking']
+    v=np.array([[d['per_study'][f'seed{s}']['fanova_importance'][k]*100
+                 for k in keys] for s in STUDY])
+    means,sd=v.mean(axis=0),v.std(axis=0,ddof=1)
+    fig,(a,b)=plt.subplots(1,2,figsize=(12.6,4.0),gridspec_kw={'width_ratios':[1.2,1]})
+    a.barh(range(len(keys)),means,xerr=sd,capsize=2,color=BLUE,edgecolor='black',linewidth=.6)
+    a.set_yticks(range(len(keys)),keys,fontsize=8)
+    a.invert_yaxis()
+    for i,(m,e) in enumerate(zip(means,sd)):
+        a.text(m+e+.35,i,f'{m:.1f}%',va='center',fontsize=8,fontweight='bold')
+    a.set_xlim(0,max(means+sd)*1.17+1)
+    a.set_xlabel('fANOVA importance (%)')
+    panel(a,'A','All completed trials (2 studies)')
+    ref=load('cell_1000.json')['macro_auroc']
+    rows=load('hpo_validate.json')['configs']
+    if len(rows)!=10 or any(r['n_seeds']!=len(SEEDS) for r in rows):
+        raise ValueError('Incomplete HPO replay')
+    x=np.array([r['search_objective'] for r in rows])
+    y=np.array([r['validated_auroc'] for r in rows])
+    err=np.array([r['seed_sd'] for r in rows])
+    lo=min(x.min(),(y-err).min(),ref)-.025
+    hi=max(x.max(),(y+err).max(),ref)+.025
+    # no identity line: the two axes are different stages, and hpo_validate.json
+    # withholds their difference for that reason (screening_difference)
+    nsc=load('hpo_validate.json')['screening_difference']['withheld']['targets']['search_objective']
+    b.axhline(ref,ls=':',color='black',lw=.8,label=f'RF / Morgan ({ref:.3f})')
+    for i,r in enumerate(rows):
+        color=ORANGE if r['rank']==1 else BLUE
+        b.errorbar(x[i],y[i],yerr=err[i],fmt='o',color=color,mec='black',
+                   mew=.5,capsize=3,lw=.9)
+        if r['rank']==1:
+            b.annotate('1',(x[i],y[i]),xytext=(5,5),textcoords='offset points',fontsize=9)
+    b.set(xlim=(lo,hi),ylim=(lo,hi),
+          xlabel=f'Search objective AUROC ({nsc} screening targets, 1 seed)',
+          ylabel=f'Full-cohort AUROC ({rows[0]["n_targets_evaluated"]} targets, '
+                 f'{len(SEEDS)} seeds)')
+    b.set_aspect('equal',adjustable='box')
+    b.legend(fontsize=8,framealpha=.9)
+    panel(b,'B','Full-cohort re-evaluation')
+    fig.tight_layout()
+    save(fig,'hpo.pdf')
+    return dict(fanova_importance={k:dict(mean=float(m),study_sd=float(s))
+                                  for k,m,s in zip(keys,means,sd)},
+                # panel B: the ten replayed configurations as drawn, each on its
+                # two stage axes, and the reference line
+                replay=dict(
+                    reference_arm='cell_1000', reference_macro_auroc=ref,
+                    n_screening_targets=nsc, n_screening_seeds=1,
+                    n_validation_targets=rows[0]['n_targets_evaluated'],
+                    n_validation_seeds=len(SEEDS),
+                    identity_line=False,
+                    configurations=[dict(rank=r['rank'],
+                                         search_objective=r['search_objective'],
+                                         validated_auroc=r['validated_auroc'],
+                                         seed_sd=r['seed_sd'])
+                                    for r in rows],
+                    axes_note='the two axes are different stages (screening '
+                              'objective against full-cohort re-evaluation), so '
+                              'their difference is withheld in '
+                              'results/hpo_validate.json and no identity line is '
+                              'drawn'))
+
 
 def calibration():
-    c = load('calibration.json')
-    if not c: return
-    ps = c['per_seed']; s0 = list(ps)[0]
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(5.6, 2.5))
-    nb = len(ps[s0]['reliability_raw'])
-    xs, ys = [], []
-    for i in range(nb):
-        mp = [ps[s]['reliability_raw'][i]['mean_p'] for s in ps
-              if ps[s]['reliability_raw'][i]['n']]
-        ob = [ps[s]['reliability_raw'][i]['obs'] for s in ps
-              if ps[s]['reliability_raw'][i]['n']]
-        if mp: xs.append(np.mean(mp)); ys.append(np.mean(ob))
-    a1.plot([0, 1], [0, 1], color='k', lw=0.6, ls=':')
-    a1.plot(xs, ys, marker='o', ms=3, lw=1, color=C[0])
-    a1.set_xlabel('predicted probability'); a1.set_ylabel('observed rate')
-    cov = sorted(ps[s0]['coverage_raw'], key=float)
-    a2.plot([float(k) for k in cov],
-            [np.mean([ps[s]['coverage_raw'][k]['error_rate'] for s in ps]) for k in cov],
-            marker='o', ms=3, lw=1, color=C[1])
-    a2.set_xlabel('coverage'); a2.set_ylabel('error rate')
-    save(fig, 'calibration.pdf')
+    cal=load('calibration.json')
+    ps=cal['per_seed']
+    if set(ps)!=set(SEEDS):
+        raise ValueError('Noncanonical calibration seeds')
+    fig,(a,b)=plt.subplots(1,2,figsize=(10,3.8))
+    a.plot([0,1],[0,1],color=GREY,ls='--',lw=.8)
+    stats={}
+    for mode,color in (('raw',BLUE),('platt',ORANGE)):
+        rr=[ps[s]['reliability_'+mode] for s in SEEDS]
+        curve=[]
+        for i in range(len(rr[0])):
+            bins=[r[i] for r in rr if r[i]['n']]
+            if not bins:
+                continue
+            x=np.mean([r['mean_p'] for r in bins])
+            y=np.array([r['obs'] for r in bins])
+            curve.append(dict(mean_p=float(x),obs=float(y.mean()),
+                              seed_sd=float(y.std(ddof=1)) if len(y)>1 else None,
+                              n_seeds=len(y)))
+        a.plot([v['mean_p'] for v in curve],[v['obs'] for v in curve],
+               'o-',color=color,ms=4,lw=1.5,label=mode.capitalize())
+        for v in curve:
+            if v['seed_sd'] is not None:
+                a.errorbar(v['mean_p'],v['obs'],yerr=v['seed_sd'],fmt='none',
+                           color=color,capsize=2,lw=.7)
+        stats[mode]=curve
+    a.set(xlim=(0,1),ylim=(0,1),xlabel='Mean predicted probability',ylabel='Observed positive rate')
+    a.legend(fontsize=9,framealpha=.9)
+    panel(a,'A','Reliability')
+    cov=sorted(ps[SEEDS[0]]['coverage_raw'],key=float)
+    values=np.array([[ps[s]['coverage_raw'][k]['error_rate'] for k in cov] for s in SEEDS])
+    means,sd=values.mean(axis=0),values.std(axis=0,ddof=1)
+    b.errorbar(list(map(float,cov)),means,yerr=sd,fmt='o-',color=BLUE,capsize=3)
+    b.set(xlabel='Coverage',ylabel='Error rate',xlim=(0,1.02),ylim=(0,1))
+    panel(b,'B','Raw risk–coverage')
+    fig.tight_layout()
+    save(fig,'calibration.pdf')
+    # both curves of panel A are the same fitted model's, as the artefact declares
+    return dict(reliability=stats,coverage={k:dict(mean=float(m),seed_sd=float(e))
+                                          for k,m,e in zip(cov,means,sd)},
+                fitted_model=cal['fitted_model'])
 
-FIGURES = (resource, protocol_ladder, architecture_panel, contribution_budget,
-           calibration, hpo)
+
+def lofo():
+    d=load('lofo.json')
+    with open('data/lofo_folds.json') as f:
+        folds=json.load(f)
+    families=sorted(d['per_target'],key=lambda t:-d['per_target'][t])
+    v=matrix(d['per_seed'],families,'auroc')
+    means,sd=v.mean(axis=0),v.std(axis=0,ddof=1)
+    y=np.arange(len(families))[::-1]
+    fig,ax=plt.subplots(figsize=(6.3,max(3.8,.29*len(families)+1)))
+    cmap=LinearSegmentedColormap.from_list('lofo_grad',[ORANGE,LIGHT_ORANGE,'#4DAC4A'])
+    span=float(np.ptp(means))
+    colors=cmap((means-means.min())/span if span else np.full(len(means),.5))
+    ax.barh(y,means,xerr=sd,capsize=2,color=colors,edgecolor='black',linewidth=.6,height=.72)
+    for yi,m,e in zip(y,means,sd):
+        ax.text(m+e+.012,yi,f'{m:.3f}',va='center',fontsize=8,fontweight='bold')
+    ax.set_yticks(y,[f'{f.replace("_"," ")} (n={len(folds[f]["targets"])})' for f in families],
+                  fontsize=8)
+    ax.set_xlim(0,max(1.12,float((means+sd).max())+.09))
+    ax.set_xticks(np.arange(0,1.01,.2))
+    ax.set_xlabel(f'Within-family pooled AUROC ({len(SEEDS)} seeds, mean ± SD)')
+    ax.grid(axis='x',ls=':',lw=.5,color=GREY,alpha=.5)
+    ax.set_axisbelow(True)
+    fig.tight_layout()
+    save(fig,'lofo.pdf')
+    return dict(families={f:dict(mean=float(m),seed_sd=float(s),targets=folds[f]['targets'])
+                          for f,m,s in zip(families,means,sd)},
+                excluded_families=sorted(set(folds)-{'_meta'}-set(families)))
+
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
-    for f in FIGURES: f()
+    OUT.mkdir(exist_ok=True)
+    stats=dict(protocols=protocol_ladder())
+    stats['equivalence']=equivalence()
+    stats['contributions']=contribution_budget()
+    stats['hpo_trials']=hpo_trials()
+    stats['hpo']=hpo()
+    stats['calibration']=calibration()
+    stats['lofo']=lofo()
+    # every figure drawn above carries the values it draws, by the declared map
+    if sorted(stats)!=sorted(set(FIGURE_STATISTICS.values())):
+        raise ValueError(f'figure statistics {sorted(stats)} are not the declared '
+                         f'{sorted(set(FIGURE_STATISTICS.values()))}')
+    missing=[f for f,k in FIGURE_STATISTICS.items() if not stats.get(k)]
+    if missing:
+        raise ValueError(f'figures with no recorded statistics: {missing}')
+    stats['figures']=dict(FIGURE_STATISTICS)
+    with (R/'figure_statistics.json').open('x') as f:
+        json.dump(stats,f,indent=2,allow_nan=False)
+
 
 if __name__ == '__main__':
     main()

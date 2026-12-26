@@ -14,7 +14,7 @@ import numpy as np
 from collections import defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from src.seeds import CANONICAL
+from src.seeds import CANONICAL, seed_torch
 
 try:
     import torch
@@ -38,7 +38,41 @@ def require_cuda():
     if not torch.cuda.is_available():
         raise RuntimeError(
             'the graph heads (GIN, bond-MPNN) require a CUDA device; none is '
-            'available. Run on a GPU host or omit the graph-head experiments.')
+            'available.')
+
+
+# The training regime of both graph architectures, declared once here and
+# consumed by the model constructors, by train_gnn, by graph_split and by the
+# loaders below, so no value is written twice. GRAPH_TRAIN is recorded in the
+# _meta of both graph arms (merge) and of the graph protocol heads (script_05),
+# which otherwise carried the input dimensions alone.
+HIDDEN = 64
+DEPTH = 3
+LR = 1e-3
+EPOCHS = 100
+PATIENCE = 10
+BATCH_SIZE = 64
+INNER_SPLITS = 10
+
+GRAPH_TRAIN = dict(
+    hidden=HIDDEN, depth=DEPTH, lr=LR, epochs=EPOCHS, patience=PATIENCE,
+    batch_size=BATCH_SIZE, inner_splits=INNER_SPLITS,
+    optimizer='torch.optim.Adam at lr, its own default betas and eps, no weight '
+              'decay and no schedule',
+    loss='binary_cross_entropy_with_logits on the batch labels, unweighted',
+    early_stopping='validation AUROC, maximised: the parameters of the best epoch '
+                   'are kept and restored at the end, and training stops after '
+                   'patience epochs without an improvement or at epochs, whichever '
+                   'comes first. An epoch whose validation split carries one class '
+                   'is skipped rather than scored, and a fold whose split never '
+                   'carries two raises instead of scoring an unselected model',
+    inner_validation=f'StratifiedGroupKFold(n_splits={INNER_SPLITS}, shuffle=True, '
+                     f'random_state=seed), first split: one part of {INNER_SPLITS} '
+                     f'of the fold\'s training rows is the validation set, grouped '
+                     f'by canonical SMILES (so no compound is in both parts) and '
+                     f'stratified on the label, with both classes required in each '
+                     f'part',
+)
 
 
 # atom/bond featurization
@@ -111,7 +145,7 @@ def mol_to_graph(smiles, y=None):
         edge_index = torch.tensor([edges_src, edges_dst], dtype=torch.long)
         edge_attr_t = torch.tensor(edge_attr, dtype=torch.float)
 
-    data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr_t)
+    data = Data(x=x, edge_index=edge_index, edge_attr=edge_attr_t, smiles=Chem.MolToSmiles(mol))
     if y is not None:
         data.y = torch.tensor([y], dtype=torch.float)
     return data
@@ -120,13 +154,13 @@ def mol_to_graph(smiles, y=None):
 # GIN model
 
 class GIN(nn.Module):
-    """3-layer Graph Isomorphism Network."""
-    def __init__(self, in_dim, hidden=64):
+    """Graph Isomorphism Network of depth layers (3 by declaration)."""
+    def __init__(self, in_dim, hidden=HIDDEN, depth=DEPTH):
         super().__init__()
         self.convs = nn.ModuleList()
         self.bns = nn.ModuleList()
-        dims = [in_dim, hidden, hidden, hidden]
-        for i in range(3):
+        dims = [in_dim] + [hidden] * depth
+        for i in range(depth):
             mlp = nn.Sequential(
                 nn.Linear(dims[i], hidden),
                 nn.ReLU(),
@@ -151,7 +185,7 @@ class GIN(nn.Module):
 class BondMPNN(nn.Module):
     """Bond-message-passing network: undirected aggregation at the source atom,
     no initial-message residual (so not a directed MPNN)."""
-    def __init__(self, atom_dim, bond_dim, hidden=64, depth=3):
+    def __init__(self, atom_dim, bond_dim, hidden=HIDDEN, depth=DEPTH):
         super().__init__()
         self.depth = depth
         self.W_i = nn.Linear(atom_dim + bond_dim, hidden)
@@ -187,10 +221,11 @@ class BondMPNN(nn.Module):
 
 # training
 
-def train_gnn(model, train_loader, val_loader, device, lr=1e-3, epochs=100, patience=10):
+def train_gnn(model, train_loader, val_loader, device, lr=LR, epochs=EPOCHS,
+              patience=PATIENCE):
     """Train with early stopping on validation AUROC."""
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-    best_val_auc = 0
+    best_val_auc = -np.inf
     best_state = None
     wait = 0
     val_two_class = False  # whether the validation split ever carried both classes
@@ -236,9 +271,22 @@ def train_gnn(model, train_loader, val_loader, device, lr=1e-3, epochs=100, pati
         raise ValueError('graph-head early-stopping validation split never carried '
                          'two classes across all epochs, so no model could be selected; '
                          'the fold is not scored from a randomly initialised model')
-    if best_state is not None:
-        model.load_state_dict(best_state)
+    if best_state is None:
+        raise ValueError("No selected graph checkpoint")
+    model.load_state_dict(best_state)
     return model
+
+
+def graph_split(graphs, seed):
+    from sklearn.model_selection import StratifiedGroupKFold
+    y = np.array([g.y.item() for g in graphs])
+    groups = [g.smiles for g in graphs]
+    tr, va = next(StratifiedGroupKFold(
+        n_splits=INNER_SPLITS, shuffle=True, random_state=seed
+    ).split(np.zeros(len(y)), y, groups))
+    if any(len(np.unique(y[i])) != 2 for i in (tr, va)):
+        raise ValueError("Graph inner split requires both classes")
+    return [graphs[i] for i in tr], [graphs[i] for i in va]
 
 
 def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
@@ -253,7 +301,7 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
     all_seed_results = {}
     all_seed_dropped = {}
     for seed in seeds:
-        torch.manual_seed(seed)
+        seed_torch(seed)
         np.random.seed(seed)
         per_target = {}
         dropped = []
@@ -271,17 +319,12 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
                 dropped.append(tgt)
                 continue
 
-            # use 10% of train as validation for early stopping; the
-            # permutation consumes the seed set at the top of the seed loop,
-            # so the partition varies across seeds rather than being fixed
-            n_val = max(1, len(train_graphs) // 10)
-            perm = np.random.permutation(len(train_graphs))
-            val_graphs = [train_graphs[i] for i in perm[:n_val]]
-            train_graphs = [train_graphs[i] for i in perm[n_val:]]
+            seed_torch(seed)
+            train_graphs, val_graphs = graph_split(train_graphs, seed)
 
-            train_loader = DataLoader(train_graphs, batch_size=64, shuffle=True)
-            val_loader = DataLoader(val_graphs, batch_size=64)
-            test_loader = DataLoader(test_graphs, batch_size=64)
+            train_loader = DataLoader(train_graphs, batch_size=BATCH_SIZE, shuffle=True)
+            val_loader = DataLoader(val_graphs, batch_size=BATCH_SIZE)
+            test_loader = DataLoader(test_graphs, batch_size=BATCH_SIZE)
 
             model = model_cls(**model_kwargs).to(device)
             model = train_gnn(model, train_loader, val_loader, device)
@@ -312,7 +355,8 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
     return {
         'mean_auroc': float(np.mean(aurocs)),
         'std_auroc': float(np.std([np.mean(list(r.values()))
-                                    for r in all_seed_results.values()])),
+                                    for r in all_seed_results.values()], ddof=1))
+                     if len(all_seed_results) > 1 else None,
         'per_seed': {str(s): r for s, r in all_seed_results.items()},
         'dropped': {str(s): d for s, d in all_seed_dropped.items()},
     }
@@ -323,10 +367,10 @@ class GraphHead:
     protocol runner keeps one fold loop and one aggregation for every head.
     A graph cannot travel in a feature matrix, hence indices rather than rows.
 
-    The training protocol is the one gnn_loto uses: a tenth of the training
-    rows held back for early stopping, batches of 64, and train_gnn's defaults.
-    Bit-identity with the leave-one-target-out arms is not possible, since the
-    folds differ, so the architecture and the protocol are what match.
+    The training protocol is the one gnn_loto uses: GRAPH_TRAIN throughout, so
+    one part in INNER_SPLITS of the training rows is held back for early
+    stopping. Bit-identity with the leave-one-target-out arms is not possible,
+    since the folds differ, so the architecture and the protocol are what match.
     """
     ARCH = {'gin': GIN, 'bond_mpnn': BondMPNN}
 
@@ -349,20 +393,18 @@ class GraphHead:
         self.device = device or torch.device('cuda')
 
     def fit_predict(self, train_idx, test_idx, seed):
-        torch.manual_seed(seed)
+        seed_torch(seed)
         np.random.seed(seed)
         tr = [self.graphs[i] for i in train_idx]
         te = [self.graphs[i] for i in test_idx]
-        n_val = max(1, len(tr) // 10)
-        perm = np.random.permutation(len(tr))
-        val, tr = [tr[i] for i in perm[:n_val]], [tr[i] for i in perm[n_val:]]
+        tr, val = graph_split(tr, seed)
         model = self.ARCH[self.arch](**self.kwargs).to(self.device)
-        model = train_gnn(model, DataLoader(tr, batch_size=64, shuffle=True),
-                          DataLoader(val, batch_size=64), self.device)
+        model = train_gnn(model, DataLoader(tr, batch_size=BATCH_SIZE, shuffle=True),
+                          DataLoader(val, batch_size=BATCH_SIZE), self.device)
         model.eval()
         out = []
         with torch.no_grad():
-            for b in DataLoader(te, batch_size=64):
+            for b in DataLoader(te, batch_size=BATCH_SIZE):
                 b = b.to(self.device)
                 out.extend(torch.sigmoid(model(b)).cpu().numpy().tolist())
         if len(out) != len(test_idx):
@@ -381,31 +423,60 @@ def merge(shard_dir, outdir='results'):
     if not shards:
         raise SystemExit(f'no shards in {shard_dir}')
     per_arch, per_arch_drops, metas = defaultdict(dict), defaultdict(dict), []
+    expected_seeds = [str(s) for s in CANONICAL]
+    architectures = {"GIN": "gin", "bond-MPNN": "bond_mpnn"}
+
     for sp in shards:
         d = json.load(open(sp))
-        metas.append(d.get('meta') or {})
-        for arch, v in d.items():
-            if arch == 'meta':
-                continue
-            per_arch[arch].update(v.get('per_seed') or {})
-            per_arch_drops[arch].update(v.get('dropped') or {})
+        if set(d) != set(architectures) | {"meta"}:
+            raise ValueError(f"Incomplete graph shard: {sp}")
+
+        m = d["meta"]
+        metas.append(m)
+        shard_seeds = {str(s) for s in m["seeds"]}
+
+        if not shard_seeds or not shard_seeds <= set(expected_seeds):
+            raise ValueError(f"Invalid shard seeds: {sp}")
+
+        for arch in architectures:
+            v = d[arch]
+            scores, dropped = v["per_seed"], v["dropped"]
+            if set(scores) != shard_seeds or set(dropped) != shard_seeds:
+                raise ValueError(f"Seed coverage mismatch: {sp}/{arch}")
+            if set(scores) & set(per_arch[arch]):
+                raise ValueError(f"Duplicate shard seeds: {sp}/{arch}")
+            if any(not x for x in scores.values()):
+                raise ValueError(f"Empty graph scores: {sp}/{arch}")
+            per_arch[arch].update(scores)
+            per_arch_drops[arch].update(dropped)
+
     for arch, per_seed in per_arch.items():
-        ss = sorted(per_seed, key=lambda x: (int(x) != 42, int(x)))
+        ss = expected_seeds
         drops = per_arch_drops[arch]
-        mac = [float(np.mean(list(per_seed[x].values()))) for x in ss]
+        if set(per_seed) != set(ss) or set(drops) != set(ss):
+            raise ValueError(f"Incomplete canonical seed coverage: {arch}")
         tg = sorted(set.intersection(*[set(per_seed[x]) for x in ss]))
+        if len(tg) < 2:
+            raise ValueError(f"{arch}: fewer than two paired targets")
+        mac = [float(np.mean([per_seed[x][t] for t in tg])) for x in ss]
         pt = np.array([np.mean([per_seed[x][t] for x in ss]) for t in tg])
-        name = {'GIN': 'gin', 'bond-MPNN': 'bond_mpnn'}.get(arch, arch.lower())
+        name = architectures[arch]
         res = dict(arm=name, spec=dict(architecture=arch),
                    macro_auroc=round(float(np.mean(mac)), 4),
                    seed_sd=round(float(np.std(mac, ddof=1)), 4) if len(mac) > 1 else None,
                    per_target_sd=round(float(pt.std(ddof=1)), 4),
                    target_se=round(float(pt.std(ddof=1) / len(pt) ** 0.5), 4),
                    n_targets_paired=len(tg),
-                   n_folds_dropped={x: len(drops.get(x, [])) for x in ss},
-                   folds_dropped={x: drops[x] for x in ss if drops.get(x)},
+                   n_folds_dropped={x: len(drops[x]) for x in ss},
+                   folds_dropped={x: drops[x] for x in ss if drops[x]},
                    per_seed_macro={x: round(m, 4) for x, m in zip(ss, mac)},
-                   per_target={t: round(float(v), 4) for t, v in zip(tg, pt)},
+                   per_target={t: float(v) for t, v in zip(tg, pt)},  # the paired tests read these
+                   # the raw per-seed per-target AUROCs the aggregates above are
+                   # computed from. Carried here because the shards they come
+                   # from are written to a temporary directory by reproduce.py
+                   # and deleted with it, so the artefact is their only record.
+                   per_seed={x: {t: float(v) for t, v in sorted(per_seed[x].items())}
+                             for x in ss},
                    _meta={**{k: v for k, v in metas[0].items() if k != 'seeds'},
                           'seeds': [int(x) for x in ss], 'n_shards': len(shards)})
         out = os.path.join(outdir, f'{name}.json')
@@ -416,7 +487,7 @@ def merge(shard_dir, outdir='results'):
 def main():
     parser = argparse.ArgumentParser(description='GNN baselines (GIN + bond-MPNN)')
     parser.add_argument('--seeds', default=','.join(str(s) for s in CANONICAL))
-    parser.add_argument('--output', default='results/gnn_baselines.json')
+    parser.add_argument('--output', required=True)
     parser.add_argument('--data', default='data/protac_bench.csv')
     parser.add_argument('--device', default='auto')
     parser.add_argument('--merge', default=None, metavar='DIR',
@@ -449,7 +520,8 @@ def main():
             print(f'  {i+1}/{len(df)} molecules processed')
 
     valid_count = sum(1 for g in graphs if g is not None)
-    print(f'Valid graphs: {valid_count}/{len(graphs)}')
+    if valid_count != len(graphs):
+        raise ValueError(f"{len(graphs)-valid_count} invalid molecular graphs")
 
     # determine feature dims from first valid graph; bond width from a bonded graph
     sample_g = next(g for g in graphs if g is not None)
@@ -469,7 +541,7 @@ def main():
         results['meta'] = {
             **cohort_meta(c, seeds), 'n_rows': int(len(df)),
             'n_valid_graphs': int(valid_count), 'device': str(device),
-            'torch': torch.__version__,
+            'torch': torch.__version__, 'graph_train': GRAPH_TRAIN,
             'git_commit': git_commit(),
             'timestamp': datetime.now().isoformat(timespec='seconds'),
         }
@@ -478,24 +550,25 @@ def main():
         print(f'saved {sorted(k for k in results if k != "meta")} '
               f'to {args.output}', flush=True)
 
-    print('\n=== GIN (3-layer, hidden=64) ===')
+    print(f'\n=== GIN ({DEPTH}-layer, hidden={HIDDEN}) ===')
     gin_res = gnn_loto(
         GIN, graphs, folds, device,
-        model_kwargs={'in_dim': atom_dim, 'hidden': 64},
+        model_kwargs={'in_dim': atom_dim, 'hidden': HIDDEN, 'depth': DEPTH},
         seeds=seeds,
     )
-    print(f'GIN LOTO: {gin_res["mean_auroc"]:.3f} +/- {gin_res["std_auroc"]:.3f}')
+    print(f'GIN LOTO: {gin_res["mean_auroc"]:.3f} +/- {gin_res["std_auroc"]}')
     results['GIN'] = gin_res
     save()
 
     # bond-MPNN
-    print('\n=== bond-MPNN (depth=3, hidden=64) ===')
+    print(f'\n=== bond-MPNN (depth={DEPTH}, hidden={HIDDEN}) ===')
     bond_mpnn_res = gnn_loto(
         BondMPNN, graphs, folds, device,
-        model_kwargs={'atom_dim': atom_dim, 'bond_dim': bond_dim, 'hidden': 64, 'depth': 3},
+        model_kwargs={'atom_dim': atom_dim, 'bond_dim': bond_dim,
+                      'hidden': HIDDEN, 'depth': DEPTH},
         seeds=seeds,
     )
-    print(f'bond-MPNN LOTO: {bond_mpnn_res["mean_auroc"]:.3f} +/- {bond_mpnn_res["std_auroc"]:.3f}')
+    print(f'bond-MPNN LOTO: {bond_mpnn_res["mean_auroc"]:.3f} +/- {bond_mpnn_res["std_auroc"]}')
     results['bond-MPNN'] = bond_mpnn_res
     save()
 

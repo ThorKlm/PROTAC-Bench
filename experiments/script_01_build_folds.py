@@ -66,12 +66,12 @@ def load_provenance(pub):
 def build_lofo_folds(pub: pd.DataFrame) -> dict:
     eligible = set(get_eligible_targets(pub))
     families: dict[str, list[str]] = {}
-    unmapped: list[str] = []
+    if set(pub["target_uniprot"]) != set(FAMILY_MAP):
+        raise ValueError("Incomplete corpus family assignments")
     for tgt in sorted(eligible):
-        fam = FAMILY_MAP.get(tgt)
-        if fam is None:
-            unmapped.append(tgt)
-            continue
+        fam = FAMILY_MAP[tgt]
+        if fam == "Other":
+            raise ValueError(f"Unassigned eligible target: {tgt}")
         families.setdefault(fam, []).append(tgt)
 
     out = {
@@ -85,7 +85,7 @@ def build_lofo_folds(pub: pd.DataFrame) -> dict:
             },
             "n_families": len(families),
             "n_targets": sum(len(t) for t in families.values()),
-            "unmapped_singletons_excluded": sorted(unmapped),
+            "training_holdout": "All corpus members of the held-out family and matching test compounds",
             "fold_index_basis": "row index into data/protac_bench.csv (0-based)",
         },
     }
@@ -97,6 +97,9 @@ def build_lofo_folds(pub: pd.DataFrame) -> dict:
         out[fam] = {
             "family": fam,
             "targets": sorted(targets),
+            "excluded_train_targets": sorted(
+                t for t, f in FAMILY_MAP.items() if f == fam
+            ),
             "n_targets": len(targets),
             "n_entries": int(mask.sum()),
             "activity_rate": round(float(pub.loc[mask, "label"].mean()), 4),
@@ -138,7 +141,7 @@ def build_cross_lab_folds(pub: pd.DataFrame, master: pd.DataFrame) -> dict:
             "holdout_strategy": (
                 "For each (target, paper) where the paper has >=5 entries and "
                 "both classes present, test_indices = rows with that target "
-                "AND that doi; train = all remaining rows."
+                "AND that doi; cross-publication training excludes shared constituent DOIs and matching test compounds."
             ),
         }
     }
@@ -188,7 +191,7 @@ def build_temporal_folds(pub: pd.DataFrame, master: pd.DataFrame) -> dict:
 
     train_year_dist = (master.loc[train_mask, "pub_year"]
                        .value_counts().sort_index().to_dict())
-    train_year_dist = {int(y): int(c) for y, c in train_year_dist.items()}
+    train_year_dist = {str(int(y)): int(c) for y, c in train_year_dist.items()}
 
     out = {
         "_meta": {
@@ -219,10 +222,23 @@ def build_temporal_folds(pub: pd.DataFrame, master: pd.DataFrame) -> dict:
     return out
 
 
+FOLD_FILES = (
+    "loto_folds.json",
+    "loto_primary_folds.json",
+    "lofo_folds.json",
+    "cross_lab_folds.json",
+    "temporal_prospective_folds.json",
+)
+
+
 def write_json(path: Path, payload: dict) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(payload, f, indent=2)
+    if path.exists():
+        if json.loads(path.read_text()) != payload:
+            raise ValueError(f"Existing folds differ: {path}")
+    else:
+        with path.open("x") as f:
+            json.dump(payload, f, indent=2)
     return path.stat().st_size
 
 
@@ -255,17 +271,26 @@ def build_suite_folds():
     pub = pd.read_csv(PUB_CSV)
     print(f"Loaded {len(pub)} rows from protac_bench.csv")
     print("\n=== PRIMARY LOTO ===")
+    base = {}
+    for t in get_eligible_targets(pub):
+        mask = pub["target_uniprot"] == t
+        base[t] = dict(
+            target_uniprot=t,
+            n_entries=int(mask.sum()),
+            activity_rate=round(float(pub.loc[mask, "label"].mean()), 4),
+            test_indices=np.flatnonzero(mask).tolist()
+        )
+    write_json(DATA_DIR / "loto_folds.json", base)
     primary = build_primary_folds()
     print(f"Folds: {primary['_meta']['n_targets']}")
     sz = write_json(DATA_DIR / "loto_primary_folds.json", primary)
-    print(f"Wrote data/loto_primary_folds.json ({sz} bytes)")
+    print(f"Checked data/loto_primary_folds.json ({sz} bytes)")
     print("\n=== LOFO ===")
     lofo = build_lofo_folds(pub)
     print(f"Families: {lofo['_meta']['n_families']}, "
-          f"Targets: {lofo['_meta']['n_targets']}, "
-          f"Excluded singletons: {lofo['_meta']['unmapped_singletons_excluded']}")
+          f"Targets: {lofo['_meta']['n_targets']}")
     sz = write_json(DATA_DIR / "lofo_folds.json", lofo)
-    print(f"Wrote data/lofo_folds.json ({sz} bytes)")
+    print(f"Checked data/lofo_folds.json ({sz} bytes)")
 
 
 def build_cross_lab():
@@ -276,7 +301,7 @@ def build_cross_lab():
     print(f"Eligible targets: {cross['_meta']['n_targets']}, "
           f"qualifying paper holdouts: {n_papers}")
     sz = write_json(DATA_DIR / "cross_lab_folds.json", cross)
-    print(f"Wrote data/cross_lab_folds.json ({sz} bytes)")
+    print(f"Checked data/cross_lab_folds.json ({sz} bytes)")
 
 
 def build_temporal():
@@ -286,19 +311,57 @@ def build_temporal():
     print(f"Train (pub_year < 2023): {temporal['_meta']['n_train']}, "
           f"test (pub_year == 2024): {temporal['_meta']['n_test']}")
     sz = write_json(DATA_DIR / "temporal_prospective_folds.json", temporal)
-    print(f"Wrote data/temporal_prospective_folds.json ({sz} bytes)")
+    print(f"Checked data/temporal_prospective_folds.json ({sz} bytes)")
+
+
+def freeze_folds():
+    import hashlib
+
+    def digest(name):
+        with (DATA_DIR / name).open("rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+
+    path = DATA_DIR / "v2_manifest.json"
+    manifest = json.loads(path.read_text())
+    files = manifest["files"]
+
+    for name, expected in files.items():
+        if digest(name) != expected:
+            raise ValueError(f"Input hash mismatch: {name}")
+
+    build_suite_folds()
+    build_cross_lab()
+    build_temporal()
+
+    folded = {name: digest(name) for name in FOLD_FILES}
+    existing = set(FOLD_FILES) & set(files)
+
+    if existing:
+        if existing != set(FOLD_FILES):
+            raise ValueError("Incomplete frozen fold manifest")
+        if any(files[name] != expected for name, expected in folded.items()):
+            raise ValueError("Frozen folds changed")
+    else:
+        files.update(folded)
+        path.write_text(json.dumps(manifest, indent=2) + "\n")
+
+    print(f"Verified {len(FOLD_FILES)} frozen fold files.")
 
 
 def main():
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("which", nargs="?", default="suite",
-                    choices=["suite", "cross_lab", "temporal"],
-                    help="suite builds the LOTO and LOFO folds; cross_lab and "
-                         "temporal need data/row_provenance.csv")
+    ap.add_argument(
+        "which", nargs="?", default="suite",
+        choices=["suite", "cross_lab", "temporal", "freeze"]
+    )
     args = ap.parse_args()
-    {"suite": build_suite_folds, "cross_lab": build_cross_lab,
-     "temporal": build_temporal}[args.which]()
+    {
+        "suite": build_suite_folds,
+        "cross_lab": build_cross_lab,
+        "temporal": build_temporal,
+        "freeze": freeze_folds
+    }[args.which]()
 
 
 if __name__ == "__main__":

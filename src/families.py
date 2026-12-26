@@ -1,50 +1,67 @@
-"""Protein-family assignments for the LOTO-eligible targets, keyed by UniProt
-accession. Used by the leave-one-family-out fold builder."""
+"""Target groups from UniProtKB annotations retrieved 2026-12-25.
 
-FAMILY_MAP = {}
+Protein kinase superfamily and BET family are distinguished.
+Other denotes the reviewed targets outside the evaluated groups.
+SOS, CBP/p300 and PIKFYVE are assigned by protein identity.
+"""
 
-for t in ['P24941', 'P11802', 'P49336', 'P00533', 'P08581', 'P15056',
-          'P06239', 'Q02750', 'P36888', 'P33981', 'P30530', 'Q08881',
-          'Q16539', 'Q06187', 'Q07889', 'P36897', 'Q13422', 'P50750',
-          'P49840', 'Q14004', 'Q5S007', 'Q9UM73', 'Q9NYV4', 'Q96SW2']:
-    FAMILY_MAP[t] = 'Kinase'
+GROUPS = {
+    "Protein_kinase": """
+        O00418 O00444 O14965 O15264 O43353 O60674
+        P00519 P00533 P04629 P06493 P08581 P10721
+        P11362 P11802 P15056 P16591 P21802 P23458
+        P24941 P27361 P29597 P30530 P31749 P31751
+        P33981 P35968 P36507 P36888 P49336 P49840
+        P49841 P50750 P51451 P51617 P52333 P53350
+        Q00534 Q02750 Q05397 Q06187 Q06418 Q08881
+        Q12866 Q13153 Q13164 Q13882 Q14004 Q14289
+        Q15418 Q15759 Q16288 Q16539 Q5S007 Q8NB16
+        Q92918 Q96RR4 Q9BWU1 Q9C5S2 Q9NWZ3 Q9NYV4
+        Q9UM73 Q9Y243 Q9Y616
+    """,
+    "BET": "O60885 P25440 Q15059",
+    "HDAC": "O15379 P56524 Q13547 Q92769 Q9BY41 Q9UBN7",
+    "Nuclear_receptor": "P03372 P10275 P11474 P22736",
+    "SMARCA": "P51531 P51532",
+    "Phosphatase": "P17706 P18031 Q06124",
+    "IDO": "P14902",
+    "PARP": "P09874 Q460N5 Q9UGN5",
+    "STAT": "P40763 P42226 P42229 P51692",
+    "VHL": "P40337",
+    "IAP": "P98170 Q13489 Q13490",
+    "NAMPT": "P43490",
+    "ERF3": "P15170",
+    "GPX": "P36969",
+    "USP": "Q93009",
+    "EED": "O75530",
+    "PDE6D": "O43924",
+    "GST": "O60760",
+    "BCL2": "P10415 Q07817 Q07820",
+    "CRBN": "Q96SW2",
+    "HAT_CBP_p300": "Q09472 Q92793",
+    "SOS": "Q07889",
+    "PIKFYVE": "Q9Y2I7",
+    "Other": """
+        O14744 O75533 O75608 O96028 P00338 P00918
+        P01116 P03436 P04035 P06730 P07195 P07437
+        P07900 P08238 P0DTD1 P10636 P14174 P14625
+        P14679 P35348 P35613 P37840 P50395 P52789
+        P61964 P62937 P62942 Q00613 Q00987 Q03111
+        Q12834 Q13155 Q14145 Q15004 Q15022 Q15910
+        Q16186 Q16342 Q86U86 Q86WV6 Q86X55 Q8N4E7
+        Q8TBX8 Q92830 Q92831 Q96C86 Q9BV86 Q9BZ95
+        Q9H8M2 Q9NPI1
+    """
+}
 
-for t in ['O60885', 'P25440', 'Q15059', 'Q9NWZ3', 'O60674', 'O60760']:
-    FAMILY_MAP[t] = 'Bromodomain'
+FAMILY_MAP = {
+    t: family
+    for family, targets in GROUPS.items()
+    for t in targets.split()
+}
 
-for t in ['O15379', 'Q9BY41', 'Q9UBN7']:
-    FAMILY_MAP[t] = 'HDAC'
+if len(FAMILY_MAP) != sum(len(v.split()) for v in GROUPS.values()):
+    raise ValueError("Duplicate family assignment")
 
-for t in ['P10275', 'P03372']:
-    FAMILY_MAP[t] = 'Nuclear_receptor'
-
-for t in ['P51531', 'P51532', 'P51531/P51532']:
-    FAMILY_MAP[t] = 'SMARCA'
-
-for t in ['Q92793', 'Q09472', 'Q92793/Q09472']:
-    FAMILY_MAP[t] = 'HAT_CBP_p300'
-
-for t in ['P01116', 'P01116/P04049', 'P01116/Q07889']:
-    FAMILY_MAP[t] = 'RAS'
-
-for t in ['P18031', 'Q06124', 'P17706']:
-    FAMILY_MAP[t] = 'Phosphatase'
-
-FAMILY_MAP['P14902'] = 'IDO1'
-FAMILY_MAP['P09874'] = 'PARP'
-FAMILY_MAP['P10636'] = 'Tau'
-FAMILY_MAP['P37840'] = 'Synuclein'
-FAMILY_MAP['P40763'] = 'STAT'
-FAMILY_MAP['P40337'] = 'E3_ligase'
-FAMILY_MAP['P98170'] = 'IAP'
-FAMILY_MAP['P43490'] = 'NAMPT'
-FAMILY_MAP['P11474'] = 'Steroid_enzyme'
-FAMILY_MAP['P15170'] = 'Translation_factor'
-FAMILY_MAP['P36969'] = 'GPX4'
-FAMILY_MAP['Q92918'] = 'HCFC1'
-FAMILY_MAP['Q93009'] = 'DUB'
-FAMILY_MAP['O75530'] = 'PRC2'
-
-# kinase and bromodomain accession sets, derived once from FAMILY_MAP and imported everywhere.
-KINASE_TARGETS = frozenset(t for t, f in FAMILY_MAP.items() if f == 'Kinase')
-BROMO_TARGETS = frozenset(t for t, f in FAMILY_MAP.items() if f == 'Bromodomain')
+KINASE_TARGETS = frozenset(GROUPS["Protein_kinase"].split())
+BET_TARGETS = frozenset(GROUPS["BET"].split())

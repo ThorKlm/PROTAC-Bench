@@ -12,10 +12,9 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
 from src.seeds import CANONICAL
 from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS
-from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
+from src.engine import versions, RF as BASE_RF, NJOBS
 
-RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
-          class_weight=CLASS_WEIGHT, n_jobs=-1)
+RF = dict(BASE_RF, n_jobs=NJOBS)
 FOLD_FILE = 'data/temporal_prospective_folds.json'
 OUT = 'results/temporal.json'
 
@@ -29,9 +28,13 @@ def main():
     df = pd.read_csv('data/protac_bench.csv')
     f = json.load(open(FOLD_FILE))
     tr, te = np.array(f['train_indices']), np.array(f['test_indices'])
+    before = len(tr)
+    tr = tr[~np.isin(df.smiles.to_numpy()[tr], df.smiles.to_numpy()[te])]
     X = compute_morgan(df.smiles.tolist())
     y = df.label.values.astype(int)
     tg = df.target_uniprot.astype(str).values
+    if len(np.unique(y[tr])) != 2:
+        raise ValueError("Invalid temporal training partition")
     t0, per_seed = time.time(), {}
     for s in CANONICAL:
         clf = RandomForestClassifier(random_state=s, **RF).fit(X[tr], y[tr])
@@ -46,6 +49,8 @@ def main():
               f'over {len(d)} targets', flush=True)
     mac = [float(np.mean(list(v.values()))) for v in per_seed.values()]
     ev = sorted(set.intersection(*[set(v) for v in per_seed.values()]))
+    if len(ev) < 2:
+        raise ValueError("Fewer than two evaluable temporal targets")
     pt = np.array([np.mean([per_seed[str(s)][t] for s in CANONICAL]) for t in ev])
     out = dict(arm='temporal_prospective',
                macro_auroc=round(float(np.mean(mac)), 4),
@@ -53,8 +58,13 @@ def main():
                per_target_sd=round(float(pt.std(ddof=1)), 4),
                target_se=round(float(pt.std(ddof=1) / len(pt) ** 0.5), 4),
                n_test_targets_total=len(set(tg[te])), n_test_targets_evaluable=len(ev),
-               n_train_rows=int(len(tr)), n_test_rows=int(len(te)),
+               n_train_rows_before_exclusion=int(before),
+               n_train_rows=int(len(tr)),
+               per_target={t: float(v) for t, v in zip(ev, pt)}, n_test_rows=int(len(te)),
                per_seed_macro={str(s): round(m, 4) for s, m in zip(CANONICAL, mac)},
+               # the raw per-seed per-target AUROCs every aggregate above is
+               # computed from; nothing else records them
+               per_seed=per_seed,
                _meta=dict(seeds=list(CANONICAL), rf=RF, morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
                           fold_file=FOLD_FILE,
                           elapsed_min=round((time.time() - t0) / 60, 1), **versions()))

@@ -1,67 +1,35 @@
-"""Validate the top HPO configurations from a study directory.
-
-Reads the two Optuna databases (hpo_v2_seed0/1.db) under the configured study
-directory (PB_HPO_DIR, default data/hpo_rerun, the deposited studies), merges
-their completed trials, and extracts the top configurations by
-search objective. Each configuration is re-evaluated on the primary 61-fold cohort
-(deduplicated, constituent-excluded, single-accession) at the canonical seeds,
-reconstructing its features and prediction head with experiments/script_15_hpo_search.py. The
-artefact records the seeds, the cohort, the number of configurations, and for each
-configuration its search objective (the primary-cohort LOTO AUROC over the screening
-subset recorded in the study manifest), its validated value on the primary cohort in
-the schema the engine emits, and their difference, with the mean difference over the validated set recorded
-as the selection-induced optimism (the winner's curse): the direct empirical
-counterpart of the closed-form max-over-trials anchor in experiments/script_16_hpo_trials.py. A
-host without a CUDA device records the stage as an absence with its reason rather than
-a number. The search objective is a single-seed, selection-biased point estimate
-and is not comparable with the suite's ten-seed reference value; the validated value
-here, re-evaluated at the ten canonical seeds in the engine schema, is the comparable
-stage.
-
-The embedding matrices each configuration needs are checked first; any absent one
-raises MissingEmbeddingMatrices by name rather than failing obscurely. fANOVA is
-computed by experiments/script_17_hpo_fanova.py, not here.
-"""
+"""Full-cohort re-evaluation of the ten distinct selected configurations, each
+with its paired difference against the reference arm."""
 import json, os, sys, time
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import optuna
-from sklearn.metrics import roc_auc_score, average_precision_score
+from sklearn.metrics import average_precision_score
 
 from src.seeds import CANONICAL
-from src.cohort import load, masks, usable, meta, DEFINITION
+from src.cohort import load, masks, usable, meta
 from src.engine import versions
-from src.features import warhead_transfer_block
+from experiments.script_15_hpo_search import read_study, STUDY_DIR
 from experiments.script_15_hpo_search import (build_features, train_and_predict,
-                                    warhead_morgan, required_matrices, auroc_defined)
+                                    transfer_morgan, required_matrices, auroc_defined, _MOL_LEVELS, _PROT_LEVELS,
+                                    N_SCREENING)
+from experiments.script_08_contrasts import (
+    REFERENCE, FOLD_FILE, ARM_GENERATOR, EQ_BOOTSTRAP, CI_CITE, _load,
+    family_unchanged, identity, incomparable, reference_contrast)
 import torch
 
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 
-# the two deposited study seeds that name the searches, not the run-seed list
 from src.seeds import STUDY as SEEDS_SEARCHED
-# study directory chosen by reproduce.py --hpo-dir (PB_HPO_DIR); default the rerun dir
-HPO_DIR = os.environ.get('PB_HPO_DIR', 'data/hpo_rerun')
-DB = HPO_DIR + '/hpo_v2_seed{}.db'
+HPO_DIR = STUDY_DIR
 N_TOP = 10
 OUT = 'results/hpo_validate.json'
 
-# encoders whose deposited matrices this reproduction can match. The ankh_large,
-# prostt5 and prot_t5_xl matrices build_embeddings.py now produces are fresh builds,
-# not the unrecorded-revision matrices the deposited trials used. So configurations
-# selecting any of the three stay unreproducible and are passed over when choosing
-# the top configurations.
-SUPPORTED_MOL = frozenset(('morgan_1024_r2', 'morgan_2048_r2', 'maccs_167',
-                           'rdkit_20', 'chemberta', 'molformer'))
-SUPPORTED_PROT = frozenset(('none', 'esm2_8M', 'esm2_35M', 'esm2_150M',
-                            'esm2_650M', 'esm2_3B'))
-
-
-def reproducible(params):
-    return (params.get('mol_encoder') in SUPPORTED_MOL
-            and params.get('prot_encoder', 'none') in SUPPORTED_PROT)
+# Frozen encoders included in the search.
+SUPPORTED_MOL = frozenset(_MOL_LEVELS)
+SUPPORTED_PROT = frozenset(_PROT_LEVELS)
 
 
 class MissingEmbeddingMatrices(FileNotFoundError):
@@ -73,51 +41,51 @@ class FixedTrial:
 
     def __init__(self, params):
         self._p = dict(params)
+        self.used = set()
 
     def _get(self, name):
         # a replayed configuration is exactly the stored one or an error, never a substituted bound
         if name not in self._p:
             raise KeyError(f'replayed configuration is missing parameter {name!r}; '
                            f'it cannot be reconstructed from the stored trial')
+        self.used.add(name)
         return self._p[name]
 
     def suggest_categorical(self, name, choices):
-        return self._get(name)
+        v = self._get(name)
+        if v not in choices:
+            raise ValueError(f"{name}: invalid choice {v}")
+        return v
 
     def suggest_int(self, name, low, high):
-        return self._get(name)
+        v = self._get(name)
+        if not isinstance(v, int) or not low <= v <= high:
+            raise ValueError(f"{name}: invalid integer {v}")
+        return v
 
     def suggest_float(self, name, low, high, log=False):
-        return self._get(name)
+        v = self._get(name)
+        if not low <= v <= high:
+            raise ValueError(f"{name}: invalid value {v}")
+        return v
 
-    def set_user_attr(self, *a, **k):
-        pass
+    def check_used(self):
+        if self.used != set(self._p):
+            raise ValueError(f"unused parameters: {set(self._p)-self.used}")
 
 
 def load_trials():
-    """Completed trials across the declared studies present in the directory; a
-    declared study the search has not yet created is recorded as an absence with
-    its reason, over the studies that are present."""
-    trials, absent = [], []
+    trials = []
     for s in SEEDS_SEARCHED:
-        db = DB.format(s)
-        if not os.path.exists(db):
-            absent.append(dict(seed=int(s), db=db,
-                               reason='study database absent in the directory: the '
-                                      'search has not created this study yet'))
-            continue
-        study = optuna.load_study(study_name=f'hpo_v2_seed{s}',
-                                  storage=f'sqlite:///{db}')
+        study = read_study(s, HPO_DIR)
         for t in study.trials:
-            if t.state == optuna.trial.TrialState.COMPLETE and t.value is not None:
-                trials.append(dict(hpo_seed=s, trial_number=t.number,
-                                   search_objective=float(t.value),
-                                   params=dict(t.params)))
-    if not trials:
-        raise FileNotFoundError(
-            f'no completed trial is present under {HPO_DIR} across hpo_v2_seed'
-            f'{tuple(SEEDS_SEARCHED)}; the HPO validator has nothing to validate')
-    return trials, absent
+            if t.state == optuna.trial.TrialState.COMPLETE:
+                trials.append(dict(
+                    hpo_seed=s, trial_number=t.number,
+                    search_objective=float(t.value),
+                    params=dict(t.params)
+                ))
+    return trials
 
 
 def top_configs(trials, n=N_TOP):
@@ -125,8 +93,6 @@ def top_configs(trials, n=N_TOP):
     set."""
     seen, out = set(), []
     for t in sorted(trials, key=lambda x: x['search_objective'], reverse=True):
-        if not reproducible(t['params']):
-            continue
         key = json.dumps(t['params'], sort_keys=True)
         if key in seen:
             continue
@@ -134,6 +100,8 @@ def top_configs(trials, n=N_TOP):
         out.append(t)
         if len(out) >= n:
             break
+    if len(out) != n:
+        raise ValueError(f"expected {n} configurations, found {len(out)}")
     return out
 
 
@@ -154,10 +122,12 @@ def validate_config(params, c, folds, seeds, device):
     """One configuration under all seeds on the primary cohort, aggregated in the
     engine's result schema."""
     trial = FixedTrial(params)
+    trial.suggest_categorical('objective', ['binary'])
+    trial.suggest_categorical('encoder_mode', ['frozen'])
     X, dims = build_features(trial, c['df'])
     y = c['y']
-    use_wt = dims.get('use_warhead_transfer', False)
-    Xwh = warhead_morgan(c['df']['smiles'].values) if use_wt else None
+    use_wt = dims.get('use_activity_transfer', False)
+    Xwh = transfer_morgan(c['df']['smiles'].values) if use_wt else None
 
     per_seed = {}
     for s in seeds:
@@ -165,12 +135,10 @@ def validate_config(params, c, folds, seeds, device):
         for t in folds:
             tr, te = masks(t, c)
             yte = y[te]
-            X_tr, X_te = X[tr], X[te]
-            if use_wt:
-                a, b = warhead_transfer_block(Xwh[tr], Xwh[te], y[tr])
-                X_tr = np.column_stack([X_tr, a])
-                X_te = np.column_stack([X_te, b])
-            prob = train_and_predict(trial, X_tr, y[tr], X_te, dims, s, device)
+            transfer = (Xwh[tr], Xwh[te]) if use_wt else None
+            prob = train_and_predict(trial, X[tr], y[tr], X[te], dims, s, device,
+                                     c['smi'][tr], c['smi'][te], transfer)
+            trial.check_used()
             d[t] = dict(auroc=float(auroc_defined(yte, prob)),
                         ap=float(average_precision_score(yte, prob)))
         per_seed[str(s)] = d
@@ -179,16 +147,60 @@ def validate_config(params, c, folds, seeds, device):
     aps = [float(np.mean([v['ap'] for v in per_seed[str(s)].values()])) for s in seeds]
     tg = sorted(set.intersection(*[set(per_seed[str(s)]) for s in seeds]))
     pt = np.array([np.mean([per_seed[str(s)][t]['auroc'] for s in seeds]) for t in tg])
-    return dict(macro_auroc=round(float(np.mean(mac)), 4),
+    return dict(macro_auroc=float(np.mean(mac)),
                 seed_sd=round(float(np.std(mac, ddof=1)), 4) if len(mac) > 1 else None,
                 mean_ap=round(float(np.mean(aps)), 4),
                 ap_seed_sd=round(float(np.std(aps, ddof=1)), 4) if len(aps) > 1 else None,
                 per_target_sd=round(float(pt.std(ddof=1)), 4),
                 target_se=round(float(pt.std(ddof=1) / len(pt) ** 0.5), 4),
-                n_targets_evaluated=len(folds), n_seeds=len(seeds),  # 61 folds, full canonical list
+                n_targets_evaluated=len(folds), n_seeds=len(seeds),
                 n_targets_paired=len(tg),
                 per_seed_macro={str(s): round(m, 4) for s, m in zip(seeds, mac)},
-                per_target={t: round(float(v), 4) for t, v in zip(tg, pt)})
+                per_target={t: float(v) for t, v in zip(tg, pt)},
+                # the raw per-seed per-target auroc and ap cells; mean_ap and
+                # ap_seed_sd have no other retained input
+                per_seed=per_seed)
+
+
+def configuration_contrasts(configs, m):
+    """Each configuration against the reference arm by the rule of
+    results/arm_contrasts.json: the same comparability, estimand, bootstrap and
+    per-arm seeding, the arm name being the study and trial the configuration
+    came from. Descriptive; outside the multiplicity family, asserted unchanged."""
+    mult = _load('multiplicity')
+    family_unchanged(mult)
+    r = _load(REFERENCE)
+    # load() and masks() above are the primary cohort on its default fold file
+    ref, rid = r['per_target'], identity(r, 'primary', FOLD_FILE[None])
+    for cfg in configs:
+        name = f'hpo_v2_seed{cfg["hpo_seed"]}_trial{cfg["trial_number"]}'
+        aid = identity(dict(per_target=cfg['per_target'], _meta=m), 'primary',
+                       FOLD_FILE[None])
+        cfg['reference_contrast'] = reference_contrast(
+            dict(arm=name, reference=REFERENCE, kind='configuration'),
+            name, cfg['per_target'], ref, rid, incomparable(aid, rid),
+            f'hpo_validate.{name}.mean_paired_difference')
+    return dict(
+        reference=REFERENCE, kind='configuration',
+        kind_definition='the configuration is evaluated exactly as the reference '
+                        '(cohort, fold file, target set, seed set) and differs in '
+                        'what is fitted: the feature blocks, encoders, head and '
+                        'hyperparameters under params, chosen by the search',
+        rule='the estimand, the comparability rule and the interval method are '
+             'those declared in results/arm_contrasts.json; a configuration that '
+             'differs from the reference on cohort, fold file, target set or seed '
+             'set has its difference withheld, with the differing values under '
+             'withheld',
+        arm_name='hpo_v2_seed<hpo_seed>_trial<trial_number>',
+        interval=dict(levels=[95], n_bootstrap=EQ_BOOTSTRAP, generator=ARM_GENERATOR,
+                      coverage='marginal', simultaneous=False,
+                      multiplicity_adjusted=False, citation=CI_CITE),
+        selection=f'the configurations are the {len(configs)} with the highest '
+                  f'search objective, which was scored on {N_SCREENING} of the '
+                  f'targets these differences are taken over; the differences and '
+                  f'intervals are not adjusted for that selection',
+        multiplicity=dict(descriptive=True, tests=0, in_declared_family=False,
+                          declared_family_size=mult['family_declared']))
 
 
 def main():
@@ -198,17 +210,14 @@ def main():
     c = load()
     folds = [t for t in c['cohort'] if usable(t, c)]
     if not torch.cuda.is_available():
-        # validation re-trains each configuration, so a host without CUDA records the absence by name rather than a fabricated number
-        json.dump(dict(experiment='hpo_validate', absent=True,
-                       reason='a CUDA device is required: the validation stage re-trains '
-                              'each top configuration over the primary cohort at the ten '
-                              'canonical seeds, and torch reports no CUDA device'),
-                  open(OUT, 'w'), indent=1)
-        print('hpo_validate recorded absent: no CUDA device', file=sys.stderr)
-        return
+        raise RuntimeError("HPO re-evaluation requires CUDA")
     device = torch.device('cuda')
 
-    trials, absent_studies = load_trials()
+    # the reference contrast's inputs, required before any configuration is fitted
+    family_unchanged(_load('multiplicity'))
+    _load(REFERENCE)
+
+    trials = load_trials()
     configs = top_configs(trials)
     check_matrices(configs)
 
@@ -218,38 +227,46 @@ def main():
         out_configs.append(dict(
             rank=rank, hpo_seed=cfg['hpo_seed'], trial_number=cfg['trial_number'],
             head_type=cfg['params'].get('head_type'),
-            search_objective=round(cfg['search_objective'], 4),
+            search_objective=float(cfg['search_objective']),
             validated_auroc=res['macro_auroc'],
-            search_minus_validated=round(cfg['search_objective'] - res['macro_auroc'], 4),
             params=cfg['params'], **res))
         print(f'  config {rank}/{len(configs)} ({cfg["params"].get("head_type")}): '
               f'search {cfg["search_objective"]:.4f} -> validated '
               f'{res["macro_auroc"]:.4f}', file=sys.stderr)
 
-    # the empirical counterpart of the closed-form max-over-trials anchor in hpo_trials
-    diffs = [oc['search_minus_validated'] for oc in out_configs]
-    selection_induced_optimism = dict(
-        name="selection-induced optimism (the winner's curse): the search objective, a "
-             'maximum selected over many single-seed trials, inflated above the honest '
-             'validated value re-evaluated over the full cohort at the ten canonical seeds',
-        mean_search_minus_validated=round(float(np.mean(diffs)), 4) if diffs else None,
-        n_configs=len(diffs),
-        empirical_counterpart_of='the closed-form maximum-over-trials anchor '
-            'sqrt(2 ln n) * sd reported over the random phase by experiments/script_16_hpo_trials.py',
-        reference='Cawley & Talbot 2010, JMLR 11:2079-2107')
+    # the comparability rule of results/arm_contrasts.json applied to the two stages:
+    # the search objective and the validated value do not share a target set or a seed
+    # set, so their difference is withheld rather than reported as optimism
+    screening_difference = dict(
+        withheld=dict(
+            targets=dict(search_objective=N_SCREENING, validated=len(folds)),
+            seeds=dict(search_objective=1, validated=len(seeds))),
+        reason='the search objective is a single-seed mean over the '
+               f'{N_SCREENING} screening targets and the validated value a '
+               f'{len(seeds)}-seed mean over all {len(folds)} cohort targets, so '
+               'their difference would confound selection over trials with the '
+               'change of target set and of seed count; no mean difference is '
+               'computed. The selection the ranking carries is recorded under '
+               'reference_contrast.selection, whose differences are against the '
+               'reference arm on this stage',
+        n_configs=len(out_configs)
+    )
 
+    m = {**meta(c, seeds, n_folds=len(folds)), **versions(),
+         'supported_mol_encoders': sorted(SUPPORTED_MOL),
+         'supported_prot_encoders': sorted(SUPPORTED_PROT)}
     res = dict(experiment='hpo_validate',
                studies=[f'hpo_v2_seed{s}' for s in SEEDS_SEARCHED],
                n_configs=len(out_configs), n_top=N_TOP, ordering='descending search objective',
                stage='validation: the comparable ten-seed reference-scale stage; the search '
-                     'objective it is measured against is the screening stage and is not on this scale',
+                     'objective recorded beside each configuration is the screening stage '
+                     'and is not on this scale, so no difference between the two is '
+                     'reported (screening_difference)',
                n_targets_evaluated=len(folds), n_seeds=len(seeds),
-               absent_studies=absent_studies,
+               reference_contrast=configuration_contrasts(out_configs, m),
                configs=out_configs,
-               selection_induced_optimism=selection_induced_optimism,
-               _meta={**meta(c, seeds, n_folds=len(folds)), **versions(),
-                      'supported_mol_encoders': sorted(SUPPORTED_MOL),
-                      'supported_prot_encoders': sorted(SUPPORTED_PROT)})
+               screening_difference=screening_difference,
+               _meta=m)
     json.dump(res, open(OUT, 'w'), indent=1)
     print('wrote', OUT, f'({len(out_configs)} configs, '
           f'{round((time.time() - t0) / 60, 1)} min)', file=sys.stderr)

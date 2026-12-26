@@ -1,113 +1,70 @@
-#!/usr/bin/env python
-"""Non-kinase subset robustness: does the LOTO ceiling hold without the
-dominant protein families? Five subsets of the eligible targets (all, non-
-kinase, kinase-only, no-bromodomain, no-kinase-no-bromodomain), each under
-Morgan-only and Morgan+warhead-transfer+ADMET, at the canonical seeds.
-Written to results/nonkinase.json.
-"""
-import json, os, sys, time
-import numpy as np, pandas as pd
-sys.path.insert(0, '.')
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import roc_auc_score
+"""Target-family subsets of the primary LOTO results."""
+import json
+import numpy as np
 from scipy.stats import wilcoxon
+from src.families import FAMILY_MAP, KINASE_TARGETS, BET_TARGETS
 from src.seeds import CANONICAL
-from src.data_utils import compute_morgan, get_eligible_targets, load_admet, MORGAN_BITS, MORGAN_RADIUS
-from src.features import warhead_transfer_block
-from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
-from src.families import KINASE_TARGETS, BROMO_TARGETS
-
-RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF, max_features='sqrt',
-          class_weight=CLASS_WEIGHT, n_jobs=-1)
-DATA = 'data/protac_bench.csv'
-OUT = 'results/nonkinase.json'
-
-
-def _paired_p(a, b):
-    """Wilcoxon p over nonzero paired deltas; undefined below five, by convention."""
-    diff = np.asarray(a) - np.asarray(b)
-    diff = diff[diff != 0]
-    if len(diff) < 5:
-        return None, int(len(diff))
-    return float(wilcoxon(diff).pvalue), int(len(diff))
-
-
-def _warhead_feats(FP, y, tr_idx, te_idx, k=10):
-    return warhead_transfer_block(FP[tr_idx], FP[te_idx], y[tr_idx], k=k)
-
-
-def _eval(FP, admet, y, targets, eligible, seeds, full):
-    out, dropped = {}, []
-    for tgt in eligible:
-        te = np.where(targets == tgt)[0]
-        tr = np.where(targets != tgt)[0]
-        if len(np.unique(y[te])) < 2:
-            dropped.append(tgt)
-            continue
-        if full:
-            trf, tef = _warhead_feats(FP, y, tr, te)
-            Xtr = np.hstack([FP[tr], trf, admet[tr]])
-            Xte = np.hstack([FP[te], tef, admet[te]])
-        else:
-            Xtr, Xte = FP[tr], FP[te]
-        aucs = []
-        for s in seeds:
-            clf = RandomForestClassifier(random_state=s, **RF).fit(Xtr, y[tr])
-            aucs.append(float(roc_auc_score(y[te], clf.predict_proba(Xte)[:, 1])))
-        out[tgt] = float(np.mean(aucs))
-    return out, dropped
+from src.engine import versions
 
 
 def main():
-    if not os.path.exists(DATA):
-        raise FileNotFoundError(f'{DATA} is absent; the corpus is required.')
-    df = pd.read_csv(DATA)
-    targets = df.target_uniprot.astype(str).values
-    y = df.label.values.astype(int)
-    FP = compute_morgan(df.smiles.tolist())
-    admet = load_admet()
-    if np.isnan(admet).any():
-        raise ValueError('admet has missing cells')
-    elig = get_eligible_targets(df)
+    ref = json.load(open("results/cell_1000.json"))
+    full = json.load(open("results/cell_1110.json"))
+    for d in (ref, full):
+        if d["_meta"]["seeds"] != list(CANONICAL):
+            raise ValueError("Unexpected seed list")
+
+    a, b = ref["per_target"], full["per_target"]
+    if set(a) != set(b):
+        raise ValueError("Nonmatching reference and full-feature targets")
+
+    targets = sorted(a)
+    if any(FAMILY_MAP[t] == "Other" for t in targets):
+        raise ValueError("Unassigned evaluation target")
     subsets = {
-        'C0_all': elig,
-        'C1_nonkinase': [t for t in elig if t not in KINASE_TARGETS],
-        'C2_kinaseonly': [t for t in elig if t in KINASE_TARGETS],
-        'C3_nobromo': [t for t in elig if t not in BROMO_TARGETS],
-        'C4_nokinase_nobromo': [t for t in elig
-                                if t not in KINASE_TARGETS | BROMO_TARGETS]}
-    t0, conditions = time.time(), {}
-    seeds = [str(s) for s in CANONICAL]
-    for name, targs in subsets.items():
-        morgan, dropped = _eval(FP, admet, y, targets, targs, CANONICAL, full=False)
-        full, _ = _eval(FP, admet, y, targets, targs, CANONICAL, full=True)
-        common = sorted(set(morgan) & set(full))
-        p, n_nz = _paired_p([full[t] for t in common], [morgan[t] for t in common])
-        # the single-class drop is seed-independent, so every seed drops the same folds
+        "C0_all": targets,
+        "C1_nonkinase": [t for t in targets if t not in KINASE_TARGETS],
+        "C2_kinaseonly": [t for t in targets if t in KINASE_TARGETS],
+        "C3_nobet": [t for t in targets if t not in BET_TARGETS],
+        "C4_nokinase_nobet": [
+            t for t in targets if t not in KINASE_TARGETS | BET_TARGETS]
+    }
+
+    conditions = {}
+    for name, ts in subsets.items():
+        if not ts:
+            raise ValueError(f"Empty target subset: {name}")
+        x = np.array([a[t] for t in ts])
+        y = np.array([b[t] for t in ts])
+        delta = y - x
+        nz = int(np.count_nonzero(delta))
+        p = float(wilcoxon(delta).pvalue) if len(ts) >= 2 and nz else None
         conditions[name] = dict(
-            n_targets=len(targs),
-            morgan_auroc=round(float(np.mean(list(morgan.values()))), 4),
-            full_auroc=round(float(np.mean(list(full.values()))), 4),
-            delta_full_vs_morgan=round(float(np.mean(
-                [full[t] - morgan[t] for t in common])), 4),
-            wilcoxon_p=(round(p, 4) if p is not None else None),
-            wilcoxon_p_undefined=(None if p is not None
-                                  else f'fewer than 5 nonzero paired deltas ({n_nz})'),
-            n_nonzero_pairs=n_nz,
-            n_targets_paired=len(common),
-            n_folds_dropped={s: len(dropped) for s in seeds},
-            folds_dropped={s: list(dropped) for s in seeds} if dropped else {})
-        print(f'{name}: morgan {conditions[name]["morgan_auroc"]} '
-              f'full {conditions[name]["full_auroc"]}', flush=True)
-    c0 = conditions['C0_all']['morgan_auroc']
-    for v in conditions.values():
-        v['delta_vs_C0'] = round(v['morgan_auroc'] - c0, 4)
-    res = dict(conditions=conditions,
-               _meta=dict(seeds=list(CANONICAL), rf=RF, morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
-                          elapsed_min=round((time.time() - t0) / 60, 1), **versions()))
-    json.dump(res, open(OUT, 'w'), indent=2)
-    print('wrote', OUT, file=sys.stderr)
+            n_targets=len(ts),
+            n_targets_paired=len(ts),
+            targets=list(ts),
+            morgan_auroc=float(x.mean()),
+            full_auroc=float(y.mean()),
+            delta_full_vs_morgan=float(delta.mean()),
+            wilcoxon_p=p,
+            n_nonzero_pairs=nz,
+            wilcoxon_p_undefined=None if p is not None else "Fewer than two targets or all differences zero"
+        )
+
+    c0 = conditions["C0_all"]["morgan_auroc"]
+    for row in conditions.values():
+        row["morgan_mean_minus_all_targets"] = row["morgan_auroc"] - c0
+
+    with open("results/nonkinase.json", "x") as f:
+        json.dump(dict(
+            conditions=conditions,
+            _meta=dict(
+                seeds=list(CANONICAL),
+                sources=["cell_1000", "cell_1110"],
+                **versions()
+            )
+        ), f, indent=2, allow_nan=False)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

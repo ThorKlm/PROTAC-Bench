@@ -13,22 +13,18 @@ from sklearn.metrics import roc_auc_score
 from src.seeds import CANONICAL
 from src.cohort import load, masks
 from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS, mean_pool_embeddings
-from src.engine import versions, N_ESTIMATORS, MIN_SAMPLES_LEAF, CLASS_WEIGHT
+from src.engine import versions, RF as BASE_RF, NJOBS
 
 PLM_SCALES = ('8M', '35M', '150M', '650M', '3B')
 EMB_DIR = 'data/embeddings'
-RF = dict(n_estimators=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
-          class_weight=CLASS_WEIGHT, n_jobs=-1)
+RF = dict(BASE_RF, n_jobs=NJOBS)
 OUT = 'results/plm_scaling.json'
 
 
 def _require(path):
     if not os.path.exists(path):
         raise FileNotFoundError(
-            f'{path} is absent. The ESM-2 scaling ladder needs the protein '
-            f'embedding matrix for every scale {PLM_SCALES}; build them with '
-            f'`python experiments/script_02_build_embeddings.py` (only the 650M matrix is '
-            f'built by default) or restore the matrices.')
+            f'{path} is absent; restore the digest-matching frozen input.')
     return path
 
 
@@ -37,8 +33,7 @@ def _scale_matrix(scale, c):
     ids = [str(x) for x in np.load(_require(f'{EMB_DIR}/target_ids.npy'),
                                    allow_pickle=True)]
     pos = {t: i for i, t in enumerate(ids)}
-    M, partial = mean_pool_embeddings(P, pos, c['tg'])
-    return M, partial
+    return mean_pool_embeddings(P, pos, c['tg'])
 
 
 def _loto_macro(X, c):
@@ -55,14 +50,25 @@ def _loto_macro(X, c):
             d[t] = float(roc_auc_score(c['y'][te], p))
         per_seed[str(s)] = d
         drops[str(s)] = dropped
-    mac = [float(np.mean(list(per_seed[str(s)].values()))) for s in CANONICAL]
+    # macro over the targets every seed scored, as src.engine.run aggregates
     tg = sorted(set.intersection(*[set(per_seed[str(s)]) for s in CANONICAL]))
+    if len(tg) < 2:
+        raise ValueError("fewer than two paired targets")
+    mac = [float(np.mean([per_seed[str(s)][t] for t in tg])) for s in CANONICAL]
+    pt = np.array([np.mean([per_seed[str(s)][t] for s in CANONICAL]) for t in tg])
     return dict(macro_auroc=round(float(np.mean(mac)), 4),
                 seed_sd=round(float(np.std(mac, ddof=1)), 4),
-                n_targets=len(tg), n_targets_paired=len(tg),
+                per_target_sd=round(float(pt.std(ddof=1)), 4),
+                target_se=round(float(pt.std(ddof=1) / len(pt) ** 0.5), 4),
+                n_targets_paired=len(tg),
                 n_folds_dropped={k: len(v) for k, v in drops.items()},
                 folds_dropped={k: v for k, v in drops.items() if v},
-                per_seed_macro={str(s): round(m, 4) for s, m in zip(CANONICAL, mac)})
+                per_seed_macro={str(s): round(m, 4) for s, m in zip(CANONICAL, mac)},
+                per_target={t: float(v) for t, v in zip(tg, pt)},
+                # the unrounded seed x target cells every figure above is an
+                # aggregate of, so seed_sd is rebuilt exactly, not from the
+                # four-decimal per_seed_macro
+                per_seed=per_seed)
 
 
 def main():
@@ -70,14 +76,12 @@ def main():
     Xm = compute_morgan(c['smi'].tolist() if hasattr(c['smi'], 'tolist') else list(c['smi']))
     t0, res = time.time(), {}
     res['morgan_only'] = _loto_macro(Xm, c)
-    partial = {}
     for scale in PLM_SCALES:
-        M, partial = _scale_matrix(scale, c)  # partial identical across scales (one accession map)
+        M = _scale_matrix(scale, c)
         res[f'esm2_{scale}'] = dict(_loto_macro(np.hstack([Xm, M]), c),
                                     emb_dim=int(M.shape[1]))
     res['_meta'] = dict(seeds=list(CANONICAL), rf=RF, scales=list(PLM_SCALES),
                         morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
-                        n_targets_partial_pool=len(partial), targets_partial_pool=partial,
                         elapsed_min=round((time.time() - t0) / 60, 1), **versions())
     json.dump(res, open(OUT, 'w'), indent=2)
     print('wrote', OUT, file=sys.stderr)
