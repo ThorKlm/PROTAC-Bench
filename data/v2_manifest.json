@@ -1,0 +1,775 @@
+{
+  "primary": "PROTAC-8K",
+  "primary_rows": 3181,
+  "original_labelled": 3260,
+  "n_recanonicalized": 5,
+  "excluded_labelled": 79,
+  "excluded_labelled_criterion": "the labelled upstream records whose 'Uniprot' field is blank: a blankness predicate over that one column of the digest-pinned source reproduces this set exactly (79 of 79 rows, 62 of 62 (compound id, label) keys) and is the only column of the 91 whose blankness does. No reason column or log records the curator's intent, and the predicate is the blank field rather than unmappability: two rows ('BRD4-L', compounds 330 and 4065) name a target that does map to an accession. The pipeline could not have admitted these rows in any case, since every fold is keyed on target_uniprot",
+  "excluded_labelled_records": [
+    {
+      "compound_id": "330",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4065",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4096",
+      "label": "0",
+      "count": 2
+    },
+    {
+      "compound_id": "4097",
+      "label": "0",
+      "count": 2
+    },
+    {
+      "compound_id": "4098",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4098",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4099",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4099",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4100",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4100",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4101",
+      "label": "0",
+      "count": 3
+    },
+    {
+      "compound_id": "4101",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4102",
+      "label": "0",
+      "count": 4
+    },
+    {
+      "compound_id": "4102",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4103",
+      "label": "0",
+      "count": 2
+    },
+    {
+      "compound_id": "4103",
+      "label": "1",
+      "count": 2
+    },
+    {
+      "compound_id": "4104",
+      "label": "0",
+      "count": 2
+    },
+    {
+      "compound_id": "4104",
+      "label": "1",
+      "count": 2
+    },
+    {
+      "compound_id": "4105",
+      "label": "1",
+      "count": 5
+    },
+    {
+      "compound_id": "4173",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4905",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4906",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4907",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4908",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4909",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4910",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4911",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4912",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4913",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4914",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4915",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4916",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4917",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4918",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4919",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4920",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4921",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4922",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4923",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4924",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4925",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4926",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4927",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4928",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4929",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4930",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4931",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4932",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4933",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4934",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "4935",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4936",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "4937",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "5971",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "5972",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "5973",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "5974",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "5975",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "5988",
+      "label": "0",
+      "count": 2
+    },
+    {
+      "compound_id": "5989",
+      "label": "0",
+      "count": 1
+    },
+    {
+      "compound_id": "5989",
+      "label": "1",
+      "count": 1
+    },
+    {
+      "compound_id": "5990",
+      "label": "0",
+      "count": 2
+    }
+  ],
+  "row_endpoints_line_endings": "normalised from CRLF to LF; the csv fields are identical and the pre-normalisation sha256 is legacy_hashes['row_endpoints.csv']",
+  "raw_csv_sha256": "3d9de37d36d6986b181fb1bdcd416809311325fabc636c839c3d6b979ebc6b6a",
+  "flat_sha256": "6231805de7b28b1b850a84bd5d9bd4448cd4451d5280070a9112b47c12226ec7",
+  "doi_years_sha256": "d7e0d312cdbaf26e7761057bfdf1e09674c4bc172f54a553425226d2ec27bb3b",
+  "publication_audit": {
+    "rows": 3181,
+    "papers": 356,
+    "missing_year": 41,
+    "nonunique_source_positions": 0,
+    "corrections": {
+      "method": "the DOI is re-derived from the digest-pinned upstream 'Article DOI' column by (compound id, label, canonical SMILES, accession set) identity plus an order-preserving position alignment, so publication assignment rests partly on source-row order rather than on external verification of any row",
+      "composite_doi": {
+        "n_rows": 5,
+        "handling": "the upstream two-DOI string is carried verbatim and treated as a single holdout identity; cross-publication training excludes every shared constituent DOI. No year table key matches it, so those rows carry no pub_year"
+      }
+    }
+  },
+  "tpddb_main_sha256": "04d81f038ae976125cfae443f8f81f27e915d98d69446c4b2f70e3d5ce446f09",
+  "tpddb_activity_sha256": "225f10daa4f8cee62ad5ebb021db24af3a22a8b88d9887d79933e392e495b9d9",
+  "tpddb_source": {
+    "name": "TPDdb",
+    "url": "https://tpddb.idrblab.net/download",
+    "doi": "10.1093/nar/gkaf996",
+    "files": [
+      "PROTAC_main_table.txt",
+      "PROTAC_activity.txt"
+    ],
+    "identification": "tpddb_activity_sha256 equals the sha256 of the live PROTAC_activity.txt (server Last-Modified 2025-10-20, re-downloaded and hashed 2026-12-25). tpddb_main_sha256 does not equal the live PROTAC_main_table.txt, which the site replaced in place on 2026-11-19; the release these two tables were taken from is therefore no longer retrievable upstream and no web archive holds a copy, so the main table is pinned by digest only. Corroboration beyond the digest: classify_dc50 over the live activity table reproduces contradictory=41 exactly, and every other secondary-cohort count sits below its release-wide counterpart as the legacy key restriction requires"
+  },
+  "admet_ai": {
+    "file": "admet_ai_2_0_1_predicted_properties.csv",
+    "method": "ADMET-AI 2.0.1 (chemprop 2.3.1) predicted ADMET properties, built by experiments/script_22_admet_ai.py from the corpus canonical smiles column in corpus order; no clipping, imputation or probability conversion",
+    "rows": 3181,
+    "endpoints_considered": 7,
+    "endpoints_retained": 6,
+    "columns": [
+      "caco2_wang",
+      "pampa_ncats",
+      "hia_hou",
+      "solubility_aqsoldb",
+      "pgp_broccatelli",
+      "lipophilicity_astrazeneca"
+    ],
+    "units": {
+      "caco2_wang": "log10 apparent permeability, log10(cm/s)",
+      "pampa_ncats": "probability of PAMPA permeability",
+      "hia_hou": "probability of human intestinal absorption",
+      "solubility_aqsoldb": "log10 aqueous solubility, log(mol/L)",
+      "pgp_broccatelli": "probability of P-glycoprotein inhibition",
+      "lipophilicity_astrazeneca": "octanol/water logD at pH 7.4"
+    },
+    "excluded_endpoints": {
+      "clearance_hepatocyte_az": "excluded globally from the block: ADMET-AI 2.0.1 returns a negative hepatocyte clearance for 904 of the 3,181 corpus molecules (28.4%), worst -115.157 uL/min/10^6 cells, which is physically impossible; clipping into range is not acceptable, so the endpoint is dropped for every row rather than per compound"
+    },
+    "supersedes": "admet_scores.csv, the seven historical ADMET cascade scores on [0, 1] whose generating pipeline was not recovered. That file is no longer part of the release and is no longer registered or digest-gated here; its sha256 was ca6aca9ecdca7bfb0a567fa9a6d29395c55585dd8b983e9327b6da4a3e8ca18d"
+  },
+  "secondary": {
+    "candidate_pairs": 7567,
+    "no_activity": 712,
+    "no_dc50": 1112,
+    "uninterpretable": 4081,
+    "contradictory": 41,
+    "retained": 1621,
+    "active": 1210,
+    "targets": 23,
+    "eligible_targets": 12,
+    "eligible_rows": 931,
+    "eligible_target_profile": {
+      "P01116": [
+        125,
+        98
+      ],
+      "P03372": [
+        121,
+        47
+      ],
+      "P06239": [
+        25,
+        19
+      ],
+      "P10275": [
+        237,
+        182
+      ],
+      "P11802": [
+        11,
+        4
+      ],
+      "P17706": [
+        28,
+        4
+      ],
+      "P36888": [
+        27,
+        22
+      ],
+      "P51532": [
+        187,
+        86
+      ],
+      "Q13422": [
+        26,
+        5
+      ],
+      "Q92918": [
+        38,
+        33
+      ],
+      "Q9NWZ3": [
+        94,
+        84
+      ],
+      "Q9Y616": [
+        12,
+        2
+      ]
+    }
+  },
+  "legacy_hashes": {
+    "protac_bench.csv": "6d273d9fbfb1921f5b2da9ba94a74d46fe787ffd3f6a766058c8d1c3c76d30fa",
+    "row_provenance.csv": "58e83d08c3bf195243ed8726bb6009c39256da0af685bedcab3b4ec5243be945",
+    "row_endpoints.csv": "6df2d91fd865493fe991809dbe37bb50c0207935ff720a5ca28e0ac084a5ef80",
+    "embeddings/molformer_rows.npy": "135c5150f4a1faea85a6fa0d13f15ee09a4f654981e447f3625991dcb7f84f22"
+  },
+  "primary_labels": {
+    "source": "inherited verbatim from upstream curation; dc50_nm and dmax_pct are empty for every released row",
+    "recovered_rule": "a positive label requires every clause carrying a measurement to pass, at DC50 below 100 nM and Dmax at or above 80%",
+    "recovery": "fitted, not documented: the best of 120 conventions tried, three of which fall within 0.01 of it at a spread of 0.0528, so the thresholds are a selected maximum",
+    "audited_rows": 1656,
+    "agreeing_rows": 1626,
+    "contradicting_rows": 30,
+    "contradicting_rows_under_any_monotone_reading": 14,
+    "agreement_by_subset": {
+      "both endpoints": "780 of 794",
+      "DC50 only": "735 of 750",
+      "Dmax only": "111 of 112"
+    },
+    "superseded_rule": "the 2026-05 metadata defined a positive label as DC50 below 1000 nM or Dmax above 50%, which reproduces 475 of the 794 rows carrying both endpoints",
+    "strict_conjunction": "refuted by the DC50-only subset, where 363 of 750 rows fall below 100 nM and 354 carry a positive label",
+    "audit_scope": "the audited strings are the curation record's, which covers the superseded 10,748-row release; data/row_endpoints.csv retains the strings for 1,913 of this corpus's 3,181 rows, and the audit's per-subset counts are not recomputable from the released subset alone",
+    "consequence": "the measurement rule is itself fitted, so a result measured through these labels cannot exclude the rule as its cause"
+  },
+  "label_conflicts": {
+    "definition": "rows sharing a canonical SMILES and a target_uniprot but carrying different binary labels",
+    "n_pairs": 25,
+    "n_rows": 54,
+    "pairs": [
+      {
+        "target_uniprot": "Q9UBN7",
+        "pb_index": [
+          103,
+          104
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "O60885",
+        "pb_index": [
+          149,
+          150,
+          151,
+          152
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "O60885",
+        "pb_index": [
+          160,
+          161,
+          162
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "Q9UM73",
+        "pb_index": [
+          314,
+          315
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          336,
+          337
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          342,
+          343
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          352,
+          353
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P11802",
+        "pb_index": [
+          407,
+          408
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          859,
+          860,
+          861
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          864,
+          865
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          972,
+          973
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "Q9UM73",
+        "pb_index": [
+          1081,
+          1082
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P10275",
+        "pb_index": [
+          1199,
+          1200
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          1240,
+          1241
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          1242,
+          1243
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          1244,
+          1245
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          1246,
+          1247
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          1248,
+          1249
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          1250,
+          1251
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P00533",
+        "pb_index": [
+          1254,
+          1255
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "Q06187",
+        "pb_index": [
+          1332,
+          1333
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "Q06187",
+        "pb_index": [
+          1336,
+          1337
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "Q06187",
+        "pb_index": [
+          1338,
+          1339
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "P42229",
+        "pb_index": [
+          2396,
+          2398
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      },
+      {
+        "target_uniprot": "Q5S007",
+        "pb_index": [
+          2790,
+          2791
+        ],
+        "labels": [
+          0,
+          1
+        ]
+      }
+    ],
+    "resolution": "none: the rows are retained and scored as they stand. results/corpus.json records which primary folds hold them, how many test rows of each fold they are, and the options for resolving them with their costs; reproduce.py asserts the count before any model is fitted"
+  },
+  "files_completed_by": "this script writes one files entry per staged input; the five fold files are derived from the staged corpus afterwards and their digests are appended by `python experiments/script_01_build_folds.py freeze`, and the two HPO study digests by `reproduce.py --hpo-search` under studies",
+  "files": {
+    "admet_ai_2_0_1_predicted_properties.csv": "841e93aea173de4ae3896c28336952d468e45319cfc92e970ef835732bef4e74",
+    "embeddings/chemberta_rows.npy": "d30e49e8f508934855e010758abbbd8d594ed6b1dac5d6fc55ee04309feecdc0",
+    "embeddings/esm2_150m_targets.npy": "691c1e262fce5e0ae45e7b8db3abfeb736d9d6320fad901a66e37f6714f2bfb7",
+    "embeddings/esm2_35m_targets.npy": "0de8222fb5089cf751015138daa6c510063c54eb504c9bb207260af472696e76",
+    "embeddings/esm2_3b_targets.npy": "9d4a09834cb7348fa4aea0e27886ebd02f71c3c0401e62ac1780d18724ea82d2",
+    "embeddings/esm2_650m_targets.npy": "28ac158dfdce3b4acaf54b2d141430784903871868d15018a3adf01d4dfaa5ed",
+    "embeddings/esm2_8m_targets.npy": "5bf5592bdfad7995d879124c6e44efa323d2d0e770a02cae23116389cef09ae0",
+    "embeddings/molformer_rows.npy": "f3727fe96ce6dbbb87938645e17241f68328da436671c4a4b4e8903f2258773d",
+    "embeddings/prostt5_targets.npy": "f811811331a20377450d280a0d7b8c88933e4e705e9a6f6113c1fd48f7d2b22b",
+    "embeddings/provenance.json": "a9c419ba8008ccb9b5a61c4e08c0686c1a8a0aeca64b0af149fa66ca7462ff79",
+    "embeddings/target_ids.npy": "12de68a8030725685e6d7d34236155eb9a86a09b162c6ca550269d5222cde6cc",
+    "excluded_labelled_records.csv": "0054f4d2e015180686693881a344f105b7b2e3555b191836b3261312440ec291",
+    "primary_row_ids.csv": "a0947db25036d422491692274cd97d2f7a78bea5c584e727d81efc164b4b8169",
+    "protac_bench.csv": "d7eec0a19f156aab31c7e1ac3f2afe065b0f702afed69ec3b6007bb914939b5c",
+    "row_endpoints.csv": "d759feeaa3a92725e85b9eda0baa1595c9293541a0bb0ce36584094aabb1f5dd",
+    "row_provenance.csv": "ba76cf424cd8e811ca86db59de58f561510ea78c16c83e2bab695f86be820dc7",
+    "target_sequences.json": "e1eb0f6d32b8e8e606e67e2cfddc487e0153b297713eb629f2ebc65e500bd20f",
+    "tpddb_dc50.csv": "ef90d12e772099b60e9ef8509b24577f358ff15e4ee29677b40bd24f754f86d4",
+    "loto_folds.json": "10efd5d49a86c1f0e129dbc8ff51eaca96de83268d985efba1aa7d3d5de47ed8",
+    "loto_primary_folds.json": "a09ca3e0af15bc4da83cc0a1e5482cbbe6a59fb18d38f20992f5a49dcb519c59",
+    "lofo_folds.json": "f8dada23bea28fd3ca54a782a0324980d3bb037b6da74be5c9bb83b2219a90a7",
+    "cross_lab_folds.json": "59be36fd662acefa1784e035ff530d74d4927ec490ce12546bed451303732783",
+    "temporal_prospective_folds.json": "6cfe420f026e3e148444ae64f84969c59f2316d4af66304e3d1260406876bee8"
+  }
+}

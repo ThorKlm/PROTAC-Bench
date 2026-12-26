@@ -1,19 +1,8 @@
-"""Mean-pooled protein and molecule embeddings, written with the checkpoint
-revision each matrix came from. Float32 throughout, so a rebuild on a GPU matches
-a rebuild on a CPU.
-
-One invocation builds one matrix, selected by --model from the registry below.
-With no --model the two representation-arm matrices (ChemBERTa molecules and the
-650M ESM-2 targets) are built, as the reproduction document reads those. Protein
-matrices are one row per target, keyed by target_ids.npy; molecule matrices are
-one row per corpus row. An existing matrix is left untouched unless --overwrite
-is passed. provenance.json records every matrix's model and revision under
-`matrices`, and keeps the representation pair at the top level for the renderer.
-"""
+"""Standalone embedding reconstruction at recorded revisions."""
 import argparse, json, pathlib
 import numpy as np, pandas as pd, torch
 from transformers import AutoModel, AutoTokenizer
-from huggingface_hub import model_info
+REVISIONS = {'DeepChem/ChemBERTa-100M-MLM': 'f5c45f44d3061f0346888f5c09db17ec1146d29d', 'facebook/esm2_t33_650M_UR50D': '08e4846e537177426273712802403f7ba8261b6c', 'facebook/esm2_t6_8M_UR50D': 'c731040fcd8d73dceaa04b0a8e6329b345b0f5df', 'facebook/esm2_t12_35M_UR50D': '6fbf070e65b0b7291e7bbcd451118c216cff79d8', 'facebook/esm2_t30_150M_UR50D': 'a695f6045e2e32885fa60af20c13cb35398ce30c', 'ibm-research/MoLFormer-XL-both-10pct': '361063d0ad524ef77cf39b08469f6be770dc550f', 'facebook/esm2_t36_3B_UR50D': '476b639933c8baad5ad09a60ac1a87f987b656fc', 'Rostlab/ProstT5': 'd7d097d5bf9a993ab8f68488b4681d6ca70db9e5'}
 
 OUT = pathlib.Path('data/embeddings')
 
@@ -24,16 +13,14 @@ MODELS = {
     'esm2_150m': ('facebook/esm2_t30_150M_UR50D', 'protein', 'esm2_150m_targets.npy', 1022, 4, False),
     'esm2_650m': ('facebook/esm2_t33_650M_UR50D', 'protein', 'esm2_650m_targets.npy', 1022, 4, False),
     'esm2_3b':   ('facebook/esm2_t36_3B_UR50D',   'protein', 'esm2_3b_targets.npy',   1022, 1, False),
-    'chemberta': ('seyonec/ChemBERTa-zinc-base-v1', 'molecule', 'chemberta_rows.npy', 512, 64, False),
+    'chemberta': ('DeepChem/ChemBERTa-100M-MLM', 'molecule', 'chemberta_rows.npy', 512, 64, False),
     'molformer': ('ibm-research/MoLFormer-XL-both-10pct', 'molecule', 'molformer_rows.npy', 512, 64, True),
-    'ankh_large': ('ElnaggarLab/ankh-large', 'protein', 'ankh_large_targets.npy', 1022, 2, False),
     'prostt5':    ('Rostlab/ProstT5', 'protein', 'prostt5_targets.npy', 1022, 1, False),
-    'prot_t5_xl': ('Rostlab/prot_t5_xl_uniref50', 'protein', 'prot_t5_xl_targets.npy', 1022, 1, False),
 }
 
 # protein encoders whose checkpoint is a T5 encoder with residue-level tokens,
 # so they use the T5EncoderModel path rather than the AutoModel encode() above
-T5_PROTEIN = frozenset({'ankh_large', 'prostt5', 'prot_t5_xl'})
+T5_PROTEIN = frozenset({'prostt5'})
 
 # built when no --model is given
 DEFAULT = ('chemberta', 'esm2_650m')
@@ -42,10 +29,11 @@ REPRESENTATION = {'molecule': 'chemberta', 'protein': 'esm2_650m'}
 
 
 def encode(texts, name, maxlen, batch, trust_remote_code=False):
-    tok = AutoTokenizer.from_pretrained(name, trust_remote_code=trust_remote_code)
-    mdl = AutoModel.from_pretrained(name, dtype=torch.float32,
+    rev = REVISIONS[name]
+    tok = AutoTokenizer.from_pretrained(
+        name, revision=rev, trust_remote_code=trust_remote_code)
+    mdl = AutoModel.from_pretrained(name, revision=rev, dtype=torch.float32,
                                     trust_remote_code=trust_remote_code).eval()
-    rev = model_info(name).sha
     out = []
     with torch.no_grad():
         for i in range(0, len(texts), batch):
@@ -59,14 +47,24 @@ def encode(texts, name, maxlen, batch, trust_remote_code=False):
 
 
 def encode_t5_protein(seqs, name, maxlen, batch, trust_remote_code=False):
-    """T5 protein encoder (e.g. Ankh): residue-level tokens, attention-masked mean
-    of the encoder's final hidden states. Runs on the GPU when one is present."""
+    """T5 protein encoder: residue-level tokens, attention-masked mean
+    of the encoder's final hidden states. Requires CUDA.
+
+    This is the path the deposited prostt5_targets.npy was built on, and it
+    prepends no <AA2fold> prefix and maps no rare residue to X, which the
+    Rostlab/ProstT5 model card does both of; the omission is recorded against
+    the matrix under prostt5_input in data/embeddings/provenance.json. Changing
+    it here would build a different matrix from the deposited one, so it is
+    stated rather than silently corrected."""
     from transformers import T5EncoderModel
-    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
-    tok = AutoTokenizer.from_pretrained(name, trust_remote_code=trust_remote_code)
-    mdl = T5EncoderModel.from_pretrained(name, dtype=torch.float32,
+    if not torch.cuda.is_available():
+        raise RuntimeError("T5 embedding reconstruction requires CUDA")
+    dev = "cuda"
+    rev = REVISIONS[name]
+    tok = AutoTokenizer.from_pretrained(
+        name, revision=rev, trust_remote_code=trust_remote_code)
+    mdl = T5EncoderModel.from_pretrained(name, revision=rev, dtype=torch.float32,
                                          trust_remote_code=trust_remote_code).eval().to(dev)
-    rev = model_info(name).sha
     out = []
     with torch.no_grad():
         for i in range(0, len(seqs), batch):
@@ -92,7 +90,7 @@ def build_protein(key):
 
 def build_molecule(key):
     name, _, _, maxlen, batch, trc = MODELS[key]
-    smi = pd.read_csv('data/protac_bench.csv').smiles.astype(str).tolist()
+    smi = pd.read_csv('data/protac_bench.csv')["source_smiles"].astype(str).tolist()
     uniq = sorted(set(smi))
     print(f'{key} over {len(uniq)} unique smiles')
     M, rev = encode(uniq, name, maxlen, batch, trc)
@@ -112,13 +110,13 @@ def _backfill(prov):
     if 'molecule_model' in prov and (OUT / 'chemberta_rows.npy').exists():
         m.setdefault('chemberta_rows.npy', dict(
             model=prov['molecule_model'], revision=prov['molecule_revision'],
-            dim=int(prov['molecule_dim']), rows=int(prov.get('molecule_rows', 0)),
-            maxlen=prov.get('molecule_maxlen'), kind='molecule'))
+            dim=int(prov['molecule_dim']), rows=int(prov['molecule_rows']),
+            maxlen=prov['molecule_maxlen'], kind='molecule'))
     if 'protein_model' in prov and (OUT / 'esm2_650m_targets.npy').exists():
         m.setdefault('esm2_650m_targets.npy', dict(
             model=prov['protein_model'], revision=prov['protein_revision'],
-            dim=int(prov['protein_dim']), rows=int(prov.get('protein_rows', 0)),
-            maxlen=prov.get('protein_maxlen'), kind='protein'))
+            dim=int(prov['protein_dim']), rows=int(prov['protein_rows']),
+            maxlen=prov['protein_maxlen'], kind='protein'))
 
 
 def _record(key, model_name, rev, dim, rows, maxlen, kind):
@@ -142,8 +140,7 @@ def build_one(key, overwrite):
     name, kind, fname, maxlen, _, _ = MODELS[key]
     dest = OUT / fname
     if dest.exists() and not overwrite:
-        print(f'skip {fname} (exists; pass --overwrite to rebuild)')
-        return
+        raise FileExistsError(dest)
     if kind == 'protein':
         P, rev, ids = build_protein(key)
         np.save(dest, P)
@@ -157,12 +154,17 @@ def build_one(key, overwrite):
 
 
 def main():
+    global OUT
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--model', choices=sorted(MODELS),
                     help='build one matrix; default builds the representation pair')
     ap.add_argument('--overwrite', action='store_true',
                     help='rebuild a matrix even when its file already exists')
+    ap.add_argument("--out", default="data/embeddings_rebuilt")
     a = ap.parse_args()
+    OUT = pathlib.Path(a.out)
+    if OUT.resolve() == pathlib.Path("data/embeddings").resolve():
+        raise ValueError("Frozen experiment inputs cannot be overwritten")
     OUT.mkdir(parents=True, exist_ok=True)
     for key in ([a.model] if a.model else list(DEFAULT)):
         build_one(key, a.overwrite)

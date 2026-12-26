@@ -8,16 +8,16 @@
       "both_classes_required_in_holdout_paper": true
     },
     "metadata_source": "per-publication DOI assignment; test_indices index data/protac_bench.csv directly",
-    "n_targets": 36,
+    "n_targets": 35,
     "fold_index_basis": "row index into data/protac_bench.csv (0-based)",
-    "holdout_strategy": "For each (target, paper) where the paper has >=5 entries and both classes present, test_indices = rows with that target AND that doi; train = all remaining rows."
+    "holdout_strategy": "For each (target, paper) where the paper has >=5 entries and both classes present, test_indices = rows with that target AND that doi; cross-publication training excludes shared constituent DOIs and matching test compounds."
   },
   "O15379": {
     "target_uniprot": "O15379",
-    "n_entries": 39,
-    "n_papers_total": 8,
+    "n_entries": 37,
+    "n_papers_total": 6,
     "n_qualifying_papers": 1,
-    "activity_rate": 0.2308,
+    "activity_rate": 0.2432,
     "papers": [
       {
         "doi": "10.1002/anie.202310059",
@@ -38,14 +38,15 @@
     "target_uniprot": "O60885",
     "n_entries": 139,
     "n_papers_total": 32,
-    "n_qualifying_papers": 8,
+    "n_qualifying_papers": 10,
     "activity_rate": 0.5324,
     "papers": [
       {
         "doi": "10.1002/cmdc.202200615",
-        "n_entries": 12,
-        "activity_rate": 0.3333,
+        "n_entries": 13,
+        "activity_rate": 0.3077,
         "test_indices": [
+          162,
           2329,
           2330,
           2331,
@@ -156,27 +157,52 @@
         ]
       },
       {
+        "doi": "10.1021/acs.jmedchem.6b01912",
+        "n_entries": 6,
+        "activity_rate": 0.6667,
+        "test_indices": [
+          147,
+          160,
+          750,
+          753,
+          756,
+          759
+        ]
+      },
+      {
         "doi": "10.1038/s41589-018-0055-y",
         "n_entries": 7,
-        "activity_rate": 0.7143,
+        "activity_rate": 0.5714,
         "test_indices": [
+          150,
           166,
-          167,
           168,
           169,
           170,
           171,
           225
         ]
+      },
+      {
+        "doi": "10.1039/d2cb00223j",
+        "n_entries": 5,
+        "activity_rate": 0.8,
+        "test_indices": [
+          148,
+          2262,
+          2263,
+          2264,
+          2265
+        ]
       }
     ]
   },
   "P00533": {
     "target_uniprot": "P00533",
-    "n_entries": 103,
-    "n_papers_total": 18,
+    "n_entries": 102,
+    "n_papers_total": 17,
     "n_qualifying_papers": 3,
-    "activity_rate": 0.3786,
+    "activity_rate": 0.3725,
     "papers": [
       {
         "doi": "10.1016/j.ejmech.2020.112199",
@@ -310,7 +336,7 @@
   "P03372": {
     "target_uniprot": "P03372",
     "n_entries": 80,
-    "n_papers_total": 10,
+    "n_papers_total": 11,
     "n_qualifying_papers": 2,
     "activity_rate": 0.6125,
     "papers": [
@@ -359,12 +385,11 @@
         ]
       },
       {
-        "doi": "10.1074/jbc.RA117.001091",
-        "n_entries": 14,
-        "activity_rate": 0.6429,
+        "doi": "10.1074/jbc.ra117.001091",
+        "n_entries": 13,
+        "activity_rate": 0.6154,
         "test_indices": [
           492,
-          493,
           494,
           495,
           496,
@@ -613,8 +638,8 @@
       },
       {
         "doi": "10.1021/acs.jmedchem.8b01631",
-        "n_entries": 35,
-        "activity_rate": 0.2,
+        "n_entries": 34,
+        "activity_rate": 0.1765,
         "test_indices": [
           7,
           8,
@@ -641,7 +666,6 @@
           29,
           30,
           31,
-          32,
           33,
           34,
           35,
@@ -655,9 +679,10 @@
       },
       {
         "doi": "10.1021/acs.jmedchem.9b01393",
-        "n_entries": 21,
-        "activity_rate": 0.7143,
+        "n_entries": 22,
+        "activity_rate": 0.7273,
         "test_indices": [
+          32,
           172,
           173,
           174,
@@ -692,13 +717,12 @@
     "papers": [
       {
         "doi": "10.1016/j.bmcl.2020.127106",
-        "n_entries": 9,
-        "activity_rate": 0.6667,
+        "n_entries": 8,
+        "activity_rate": 0.625,
         "test_indices": [
           396,
           405,
           407,
-          408,
           411,
           413,
           415,
@@ -746,18 +770,19 @@
   "P15056": {
     "target_uniprot": "P15056",
     "n_entries": 24,
-    "n_papers_total": 5,
+    "n_papers_total": 4,
     "n_qualifying_papers": 1,
     "activity_rate": 0.5,
     "papers": [
       {
         "doi": "10.1038/s41589-020-0609-7",
-        "n_entries": 13,
-        "activity_rate": 0.2308,
+        "n_entries": 14,
+        "activity_rate": 0.2143,
         "test_indices": [
           514,
           515,
           516,
+          517,
           882,
           883,
           884,
@@ -926,8 +951,8 @@
   "P25440": {
     "target_uniprot": "P25440",
     "n_entries": 31,
-    "n_papers_total": 13,
-    "n_qualifying_papers": 2,
+    "n_papers_total": 10,
+    "n_qualifying_papers": 3,
     "activity_rate": 0.3871,
     "papers": [
       {
@@ -945,9 +970,10 @@
       },
       {
         "doi": "10.1021/acs.jmedchem.3c00520",
-        "n_entries": 9,
-        "activity_rate": 0.2222,
+        "n_entries": 10,
+        "activity_rate": 0.3,
         "test_indices": [
+          52,
           1855,
           1858,
           1861,
@@ -957,6 +983,19 @@
           1873,
           1874,
           1875
+        ]
+      },
+      {
+        "doi": "10.1021/acs.jmedchem.6b01912",
+        "n_entries": 6,
+        "activity_rate": 0.3333,
+        "test_indices": [
+          143,
+          158,
+          748,
+          751,
+          754,
+          757
         ]
       }
     ]
@@ -1321,9 +1360,10 @@
       },
       {
         "doi": "10.1021/acs.jmedchem.3c01781",
-        "n_entries": 13,
-        "activity_rate": 0.9231,
+        "n_entries": 14,
+        "activity_rate": 0.9286,
         "test_indices": [
+          2677,
           3107,
           3109,
           3111,
@@ -1412,9 +1452,10 @@
       },
       {
         "doi": "10.1021/acs.jmedchem.3c01781",
-        "n_entries": 13,
-        "activity_rate": 0.9231,
+        "n_entries": 14,
+        "activity_rate": 0.9286,
         "test_indices": [
+          2678,
           3108,
           3110,
           3112,
@@ -1486,8 +1527,8 @@
   "Q00534": {
     "target_uniprot": "Q00534",
     "n_entries": 46,
-    "n_papers_total": 8,
-    "n_qualifying_papers": 2,
+    "n_papers_total": 7,
+    "n_qualifying_papers": 3,
     "activity_rate": 0.4565,
     "papers": [
       {
@@ -1495,9 +1536,9 @@
         "n_entries": 8,
         "activity_rate": 0.75,
         "test_indices": [
+          397,
           406,
           409,
-          410,
           412,
           414,
           416,
@@ -1539,6 +1580,18 @@
           251,
           253
         ]
+      },
+      {
+        "doi": "10.1039/d0sc00167h",
+        "n_entries": 5,
+        "activity_rate": 0.6,
+        "test_indices": [
+          410,
+          875,
+          877,
+          878,
+          879
+        ]
       }
     ]
   },
@@ -1574,7 +1627,7 @@
   "Q05397": {
     "target_uniprot": "Q05397",
     "n_entries": 70,
-    "n_papers_total": 7,
+    "n_papers_total": 8,
     "n_qualifying_papers": 1,
     "activity_rate": 0.9714,
     "papers": [
@@ -1641,12 +1694,10 @@
     "papers": [
       {
         "doi": "10.1016/j.bmcl.2019.126877",
-        "n_entries": 8,
-        "activity_rate": 0.625,
+        "n_entries": 6,
+        "activity_rate": 0.5,
         "test_indices": [
           133,
-          134,
-          135,
           421,
           422,
           423,
@@ -1731,12 +1782,14 @@
       },
       {
         "doi": "10.1021/acs.biochem.8b00391",
-        "n_entries": 6,
-        "activity_rate": 0.6667,
+        "n_entries": 8,
+        "activity_rate": 0.75,
         "test_indices": [
           130,
           131,
           132,
+          134,
+          135,
           136,
           722,
           723
@@ -1813,8 +1866,8 @@
       },
       {
         "doi": "10.1073/pnas.1803662115",
-        "n_entries": 15,
-        "activity_rate": 0.4667,
+        "n_entries": 14,
+        "activity_rate": 0.5,
         "test_indices": [
           89,
           90,
@@ -1827,7 +1880,6 @@
           97,
           98,
           99,
-          100,
           221,
           222,
           747
@@ -1838,7 +1890,7 @@
   "Q07817": {
     "target_uniprot": "Q07817",
     "n_entries": 23,
-    "n_papers_total": 7,
+    "n_papers_total": 8,
     "n_qualifying_papers": 1,
     "activity_rate": 0.8696,
     "papers": [
@@ -1953,19 +2005,11 @@
       }
     ]
   },
-  "Q13547": {
-    "target_uniprot": "Q13547",
-    "n_entries": 26,
-    "n_papers_total": 3,
-    "n_qualifying_papers": 0,
-    "activity_rate": 0.0385,
-    "papers": []
-  },
   "Q15059": {
     "target_uniprot": "Q15059",
     "n_entries": 31,
-    "n_papers_total": 14,
-    "n_qualifying_papers": 2,
+    "n_papers_total": 10,
+    "n_qualifying_papers": 3,
     "activity_rate": 0.4194,
     "papers": [
       {
@@ -1983,9 +2027,10 @@
       },
       {
         "doi": "10.1021/acs.jmedchem.3c00520",
-        "n_entries": 9,
-        "activity_rate": 0.2222,
+        "n_entries": 10,
+        "activity_rate": 0.3,
         "test_indices": [
+          53,
           1856,
           1859,
           1864,
@@ -1995,6 +2040,19 @@
           1876,
           1877,
           1878
+        ]
+      },
+      {
+        "doi": "10.1021/acs.jmedchem.6b01912",
+        "n_entries": 6,
+        "activity_rate": 0.5,
+        "test_indices": [
+          144,
+          159,
+          749,
+          752,
+          755,
+          758
         ]
       }
     ]
@@ -2119,7 +2177,7 @@
   "Q9UBN7": {
     "target_uniprot": "Q9UBN7",
     "n_entries": 39,
-    "n_papers_total": 11,
+    "n_papers_total": 10,
     "n_qualifying_papers": 1,
     "activity_rate": 0.6154,
     "papers": [
@@ -2128,11 +2186,11 @@
         "n_entries": 19,
         "activity_rate": 0.7895,
         "test_indices": [
+          104,
           559,
           560,
           561,
           562,
-          563,
           564,
           565,
           566,

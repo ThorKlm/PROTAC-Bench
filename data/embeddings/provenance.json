@@ -1,96 +1,165 @@
 {
- "protein_model": "facebook/esm2_t33_650M_UR50D",
- "protein_revision": "08e4846e537177426273712802403f7ba8261b6c",
- "protein_dim": 1280,
- "protein_rows": 173,
- "molecule_model": "seyonec/ChemBERTa-zinc-base-v1",
- "molecule_revision": "761d6a18cf99db371e0b43baf3e2d21b3e865a20",
- "molecule_dim": 768,
- "molecule_rows": 10748,
- "pooling": "attention-masked mean of final hidden states",
- "dtype": "float32",
- "protein_maxlen": 1022,
- "molecule_maxlen": 512,
- "matrices": {
-  "chemberta_rows.npy": {
-   "model": "seyonec/ChemBERTa-zinc-base-v1",
-   "revision": "761d6a18cf99db371e0b43baf3e2d21b3e865a20",
-   "dim": 768,
-   "rows": 10748,
-   "maxlen": 512,
-   "kind": "molecule"
+  "protein_model": "facebook/esm2_t33_650M_UR50D",
+  "protein_revision": "08e4846e537177426273712802403f7ba8261b6c",
+  "protein_dim": 1280,
+  "protein_rows": 173,
+  "molecule_model": "DeepChem/ChemBERTa-100M-MLM",
+  "molecule_revision": "f5c45f44d3061f0346888f5c09db17ec1146d29d",
+  "molecule_dim": 768,
+  "molecule_rows": 3181,
+  "pooling": "attention-masked mean of final hidden states",
+  "dtype": "float32",
+  "protein_maxlen": 1022,
+  "molecule_maxlen": 512,
+  "matrices": {
+    "chemberta_rows.npy": {
+      "model": "DeepChem/ChemBERTa-100M-MLM",
+      "revision": "f5c45f44d3061f0346888f5c09db17ec1146d29d",
+      "dim": 768,
+      "rows": 3181,
+      "maxlen": 512,
+      "kind": "molecule"
+    },
+    "esm2_650m_targets.npy": {
+      "model": "facebook/esm2_t33_650M_UR50D",
+      "revision": "08e4846e537177426273712802403f7ba8261b6c",
+      "dim": 1280,
+      "rows": 173,
+      "maxlen": 1022,
+      "kind": "protein"
+    },
+    "esm2_8m_targets.npy": {
+      "model": "facebook/esm2_t6_8M_UR50D",
+      "revision": "c731040fcd8d73dceaa04b0a8e6329b345b0f5df",
+      "dim": 320,
+      "rows": 173,
+      "maxlen": 1022,
+      "kind": "protein"
+    },
+    "esm2_35m_targets.npy": {
+      "model": "facebook/esm2_t12_35M_UR50D",
+      "revision": "6fbf070e65b0b7291e7bbcd451118c216cff79d8",
+      "dim": 480,
+      "rows": 173,
+      "maxlen": 1022,
+      "kind": "protein"
+    },
+    "esm2_150m_targets.npy": {
+      "model": "facebook/esm2_t30_150M_UR50D",
+      "revision": "a695f6045e2e32885fa60af20c13cb35398ce30c",
+      "dim": 640,
+      "rows": 173,
+      "maxlen": 1022,
+      "kind": "protein"
+    },
+    "molformer_rows.npy": {
+      "model": "ibm-research/MoLFormer-XL-both-10pct",
+      "revision": "361063d0ad524ef77cf39b08469f6be770dc550f",
+      "dim": 768,
+      "rows": 3181,
+      "maxlen": 512,
+      "kind": "molecule"
+    },
+    "esm2_3b_targets.npy": {
+      "model": "facebook/esm2_t36_3B_UR50D",
+      "revision": "476b639933c8baad5ad09a60ac1a87f987b656fc",
+      "dim": 2560,
+      "rows": 173,
+      "maxlen": 1022,
+      "kind": "protein"
+    },
+    "prostt5_targets.npy": {
+      "model": "Rostlab/ProstT5",
+      "revision": "d7d097d5bf9a993ab8f68488b4681d6ca70db9e5",
+      "dim": 1024,
+      "rows": 173,
+      "maxlen": 1022,
+      "kind": "protein"
+    }
   },
-  "esm2_650m_targets.npy": {
-   "model": "facebook/esm2_t33_650M_UR50D",
-   "revision": "08e4846e537177426273712802403f7ba8261b6c",
-   "dim": 1280,
-   "rows": 173,
-   "maxlen": 1022,
-   "kind": "protein"
+  "molecule_input_column": "source_smiles",
+  "protein_truncation": {
+    "context": 1022,
+    "rule": "a sequence longer than the context is truncated to its N-terminal residues and the pooled vector describes that prefix alone: ESM-2 through the tokenizer's truncation=True, max_length=1022, two positions of which are the <cls> and <eos> tokens, so 1020 residues are retained; ProstT5 by slicing the sequence to its first 1022 residues",
+    "n_sequences": 173,
+    "n_truncated": 32,
+    "n_corpus_targets": 158,
+    "n_corpus_targets_truncated": 29,
+    "longest_sequence": 7096,
+    "truncated_lengths": {
+      "O60674": 1132,
+      "O60885": 1362,
+      "O75533": 1304,
+      "O96028": 1365,
+      "P00519": 1130,
+      "P00533": 1210,
+      "P08581": 1390,
+      "P0DTD1": 7096,
+      "P21860": 1342,
+      "P23458": 1154,
+      "P29597": 1187,
+      "P35968": 1356,
+      "P51531": 1590,
+      "P51531/P51532": 1590,
+      "P51532": 1647,
+      "P52333": 1124,
+      "P56524": 1084,
+      "Q05397": 1052,
+      "Q07889": 1333,
+      "Q09472": 2414,
+      "Q14004": 1512,
+      "Q460N5": 1801,
+      "Q5S007": 2527,
+      "Q86U86": 1689,
+      "Q92793": 2442,
+      "Q92793/Q09472": 2442,
+      "Q93009": 1102,
+      "Q9BZ95": 1437,
+      "Q9NYV4": 1490,
+      "Q9UBN7": 1215,
+      "Q9UM73": 1620,
+      "Q9Y2I7": 2098
+    },
+    "truncated_corpus_targets": [
+      "O60674",
+      "O60885",
+      "O75533",
+      "O96028",
+      "P00519",
+      "P00533",
+      "P08581",
+      "P0DTD1",
+      "P23458",
+      "P29597",
+      "P35968",
+      "P51531",
+      "P51532",
+      "P52333",
+      "P56524",
+      "Q05397",
+      "Q07889",
+      "Q09472",
+      "Q14004",
+      "Q460N5",
+      "Q5S007",
+      "Q86U86",
+      "Q92793",
+      "Q93009",
+      "Q9BZ95",
+      "Q9NYV4",
+      "Q9UBN7",
+      "Q9UM73",
+      "Q9Y2I7"
+    ],
+    "consequence": "the truncation is common-mode across every protein matrix here, since all of them use the same context, so on the truncated targets a comparison between protein encoders or across the ESM-2 scale ladder is a comparison of N-terminal-prefix representations; a per-target protein signal carried outside the retained prefix is absent from every one of them"
   },
-  "esm2_8m_targets.npy": {
-   "model": "facebook/esm2_t6_8M_UR50D",
-   "revision": "c731040fcd8d73dceaa04b0a8e6329b345b0f5df",
-   "dim": 320,
-   "rows": 173,
-   "maxlen": 1022,
-   "kind": "protein"
-  },
-  "esm2_35m_targets.npy": {
-   "model": "facebook/esm2_t12_35M_UR50D",
-   "revision": "6fbf070e65b0b7291e7bbcd451118c216cff79d8",
-   "dim": 480,
-   "rows": 173,
-   "maxlen": 1022,
-   "kind": "protein"
-  },
-  "esm2_150m_targets.npy": {
-   "model": "facebook/esm2_t30_150M_UR50D",
-   "revision": "a695f6045e2e32885fa60af20c13cb35398ce30c",
-   "dim": 640,
-   "rows": 173,
-   "maxlen": 1022,
-   "kind": "protein"
-  },
-  "molformer_rows.npy": {
-   "model": "ibm-research/MoLFormer-XL-both-10pct",
-   "revision": "361063d0ad524ef77cf39b08469f6be770dc550f",
-   "dim": 768,
-   "rows": 10748,
-   "maxlen": 512,
-   "kind": "molecule"
-  },
-  "esm2_3b_targets.npy": {
-   "model": "facebook/esm2_t36_3B_UR50D",
-   "revision": "476b639933c8baad5ad09a60ac1a87f987b656fc",
-   "dim": 2560,
-   "rows": 173,
-   "maxlen": 1022,
-   "kind": "protein"
-  },
-  "ankh_large_targets.npy": {
-   "model": "ElnaggarLab/ankh-large",
-   "revision": "74b371dbfa3ee0a05d32ae74df0c2e0b82d6b9a6",
-   "dim": 1536,
-   "rows": 173,
-   "maxlen": 1022,
-   "kind": "protein"
-  },
-  "prostt5_targets.npy": {
-   "model": "Rostlab/ProstT5",
-   "revision": "d7d097d5bf9a993ab8f68488b4681d6ca70db9e5",
-   "dim": 1024,
-   "rows": 173,
-   "maxlen": 1022,
-   "kind": "protein"
-  },
-  "prot_t5_xl_targets.npy": {
-   "model": "Rostlab/prot_t5_xl_uniref50",
-   "revision": "973be27c52ee6474de9c945952a8008aeb2a1a73",
-   "dim": 1024,
-   "rows": 173,
-   "maxlen": 1022,
-   "kind": "protein"
+  "prostt5_input": {
+    "prefix": null,
+    "prefix_declared_by_the_model_card": "<AA2fold>",
+    "effect": "prostt5_targets.npy was built without the <AA2fold> prefix the Rostlab/ProstT5 model card prepends to an amino-acid sequence ('if you want to embed AAs, you need to prepend \"<AA2fold>\"'), the token that tells the bilingual encoder which of its two alphabets it is reading, so the matrix is an unprefixed-input embedding and not the model card's; it is a searched level of the hyperparameter search and is read only where that search selects it",
+    "residue_separation": "satisfied: the residues are passed as one token per residue (is_split_into_words), which is what the card's whitespace join does",
+    "rare_residue_mapping": "not applied: the card maps [UZOB] to X; the deposited sequences carry P36969 (U)",
+    "citation": "https://huggingface.co/Rostlab/ProstT5",
+    "builder": "experiments/script_02_build_embeddings.py encode_t5_protein"
   }
- }
 }
