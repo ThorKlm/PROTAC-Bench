@@ -80,8 +80,8 @@ DESCRIPTIVE_ARMS = ('cross_e3',)
 # the file the folds are read from.
 FOLD_FILE = {None: 'data/loto_folds.json', 'retained': 'data/loto_folds.json',
              'lofo': 'data/lofo_folds.json',
-             'e3': 'none: one fold per recruited ligase of the corpus'}
-GRAPH_ARMS = ('gin', 'bond_mpnn')  # primary cohort and folds (script_07)
+             'e3': 'none: one fold per recruited-ligase group of the corpus, '
+                   'CRBN, VHL and a residual Other'}
 # how an arm's interval is seeded (arm_seed, arm_ci), as declared in the artefacts
 ARM_GENERATOR = ('one numpy.random.RandomState per arm, seeded with bootstrap_seed as '
                  'recorded beside the interval: the first four bytes, big-endian, of '
@@ -127,6 +127,36 @@ def _load(name):
     return json.load(open(p))
 
 
+# the two pair-count cut-offs scipy 1.18.1's method="auto" turns on, both on the
+# length of the full paired vector: above EXACT_MAX_PAIRS it is asymptotic
+# whatever the vector holds, and at or below PERMUTATION_MAX_PAIRS a vector the
+# exact branch cannot take is resolved by exhaustive sign permutation, 2**n
+# outcomes being below the permutation default's 9999 resamples there.
+EXACT_MAX_PAIRS = 50
+PERMUTATION_MAX_PAIRS = 13
+
+# the paired test every family member is, declared once: both defaults are
+# passed explicitly at the call site so neither is read off a library default
+WILCOXON = ('two-sided paired Wilcoxon signed-rank test over the per-target '
+            'differences, scipy.stats.wilcoxon at method="auto" and '
+            'zero_method="wilcox". Zero differences are discarded from the '
+            'statistic, so its effective n is at most n_paired, but they are '
+            'not discarded from the branch decision: scipy 1.18.1 resolves '
+            'method="auto" on the full paired vector, and a zero difference '
+            'disqualifies the exact branch exactly as a tie does. Above 50 '
+            'pairs it is asymptotic whatever the vector holds; at or below 50 '
+            'it is exact when the vector carries neither a zero nor a tie among '
+            'the absolute differences, an exhaustive sign permutation when it '
+            'carries one and the vector is at most 13 pairs long, and '
+            'asymptotic otherwise. At the 52 primary targets every contrast is '
+            'therefore asymptotic unconditionally; the four target-family '
+            'subsets of results/nonkinase.json, at 32, 20, 49 and 29 pairs, are '
+            'the family members that can take another branch. Which of the three '
+            'each contrast used is recorded beside it as wilcoxon_resolution, '
+            'and a p-value is not comparable across regimes as a test '
+            'statistic, only as a p-value')
+
+
 def paired(a, b):
     t = sorted(set(a) & set(b))
     if len(t) < 2:
@@ -134,8 +164,39 @@ def paired(a, b):
     dl = np.array([b[x] for x in t]) - np.array([a[x] for x in t])
     if not np.isfinite(dl).all():
         raise ValueError("Nonfinite paired differences")
-    p = float(wilcoxon(dl)[1]) if np.any(dl != 0) else None  # undefined if every delta is zero
+    p = (float(wilcoxon(dl, method='auto', zero_method='wilcox')[1])
+         if np.any(dl != 0) else None)  # undefined if every delta is zero
     return t, dl, p
+
+
+def _resolution(dl):
+    """How scipy.stats.wilcoxon at method="auto" resolved this comparison, by
+    the rule WILCOXON states, with the counts it turns on. None where every
+    difference is zero and no test was made.
+
+    Both cut-offs are on the length of the full paired vector, zero differences
+    included, because scipy tests d.shape[-1] before any zero is dropped; and a
+    zero difference disqualifies the exact branch exactly as a tie does, because
+    scipy requires neither ties nor zeros for it (scipy/stats/_wilcoxon.py,
+    _wilcoxon_iv and _wilcoxon_nd, 1.18.1). The non-zero count is reported
+    beside them because it is the effective n of the statistic, not of the
+    branch. tests/test_validation.py checks each branch against the library."""
+    n = int(len(dl))
+    d = dl[dl != 0]
+    if not len(d):
+        return None
+    tied = bool(len(np.unique(np.abs(d))) != len(d))
+    zeros = n - int(len(d))
+    if n > EXACT_MAX_PAIRS:
+        method = 'asymptotic'
+    elif not tied and not zeros:
+        method = 'exact'
+    elif n <= PERMUTATION_MAX_PAIRS:
+        method = 'exhaustive permutation'
+    else:
+        method = 'asymptotic'
+    return dict(n_pairs=n, n_differences=int(len(d)), n_zero_differences=zeros,
+                tied_absolute_differences=tied, method=method)
 
 
 def _undef(dl, p):
@@ -199,6 +260,7 @@ def contrast(ref, cur, label, rng, name):
            'moved_gt_0p05': int((np.abs(dl) > 0.05).sum()),
            'max_gain': round(float(dl.max()), 4),
            'max_loss': round(float(dl.min()), 4)}
+    row[f'wilcoxon_p_vs_{label}_resolution'] = _resolution(dl)
     if p is None: row[f'wilcoxon_p_vs_{label}_undefined'] = _undef(dl, p)
     return _with_ci(row, f'delta_vs_{label}', dl, rng, name)
 
@@ -403,6 +465,7 @@ def fewshot(rng):
         row = dict(delta_vs_k0=round(float(dl.mean()), 4), wilcoxon_p_vs_k0=p,
                    improved=int((dl > 0).sum()), n_paired=len(t),
                    n_nonzero_deltas=int(np.count_nonzero(dl)))
+        row['wilcoxon_p_vs_k0_resolution'] = _resolution(dl)
         if p is None: row['wilcoxon_p_vs_k0_undefined'] = _undef(dl, p)
         out['vs_k0'][str(k)] = _with_ci(row, 'delta_vs_k0', dl, rng,
                                         f'fewshot.vs_k0.{k}.delta_vs_k0')
@@ -413,12 +476,14 @@ def fewshot(rng):
         row = dict(delta_vs_band=round(float(dl.mean()), 4),
                    wilcoxon_p_vs_band=p, n_paired=len(t),
                    n_nonzero_deltas_band=int(np.count_nonzero(dl)))
+        row['wilcoxon_p_vs_band_resolution'] = _resolution(dl)
         if p is None:
             row['wilcoxon_p_vs_band_undefined'] = _undef(dl, p)
         _with_ci(row, 'delta_vs_band', dl, rng, f'fewshot.random.{k}.delta_vs_band')
         t0, dl0, p0 = paired(d['matched_zero_shot_per_target'], d['per_target'])
         row.update(delta_vs_k0=round(float(dl0.mean()), 4), wilcoxon_p_vs_k0=p0,
                    n_nonzero_deltas_k0=int(np.count_nonzero(dl0)))
+        row['wilcoxon_p_vs_k0_resolution'] = _resolution(dl0)
         if p0 is None: row['wilcoxon_p_vs_k0_undefined'] = _undef(dl0, p0)
         out['random'][str(k)] = _with_ci(row, 'delta_vs_k0', dl0, rng,
                                          f'fewshot.random.{k}.delta_vs_k0')
@@ -449,7 +514,7 @@ def arm_levels():
     """Each arm's own macro AUROC with its interval, on the arm's own generator
     (arm_ci): every engine artefact the registry declares, then the two graph
     arms. The resampling unit is the arm's held-out fold, whatever it holds out:
-    a target, a family, a recruited ligase."""
+    a target, a family, a recruited-ligase group."""
     from reproduce import ARMS, COHORTS, DUAL_COHORT, _artefact
     stems = [_artefact(name, c[0]) for name, *_ in ARMS
              for c in (COHORTS if name in DUAL_COHORT else COHORTS[:1])]
@@ -544,7 +609,7 @@ def interval_method():
                'interval is for their mean',
         unit_note='n is the number of resampled folds and is recorded beside each '
                   'interval (n_paired, n_targets or n_units). The folds are '
-                  'targets, except families for lofo and recruited ligases for '
+                  'targets, except families for lofo and recruited-ligase groups for '
                   'cross_e3. A percentile cluster-bootstrap interval is too narrow '
                   'when clusters are few (Cameron, Gelbach & Miller 2008 treat 5 '
                   'to 30 as few), so the interval over the lofo families is to be '
@@ -641,7 +706,7 @@ def arm_contrasts(mult):
     arms. A difference is computed only where arm and reference share the cohort,
     the fold file, the target set and the seed set; otherwise it is withheld and
     the reason recorded, and nothing is computed on an intersection."""
-    from reproduce import ARMS, COHORTS, DUAL_COHORT, _artefact
+    from reproduce import ARMS, COHORTS, DUAL_COHORT, GRAPH_ARMS, _artefact
     family_unchanged(mult)
     registered = {}
     for name, spec, src, split in ARMS:
@@ -649,6 +714,7 @@ def arm_contrasts(mult):
                                       (('primary', src, spec.get('exclusions', {}), split),)):
             registered[_artefact(name, cname)] = (
                 cname, FOLD_FILE[csrc], dict(spec, exclusions=cexcl) if cexcl else spec)
+    # the graph arms run on the primary cohort and folds (script_07)
     registered.update({g: ('primary', FOLD_FILE[None], None) for g in GRAPH_ARMS})
 
     def read(stem):
@@ -774,6 +840,7 @@ def multiplicity(ct):
                              significant_unadjusted=bool(p < MULT_LEVEL),
                              significant_adjusted=bool(qmap[nm] < MULT_LEVEL)))
     return dict(procedure='Benjamini-Hochberg FDR', level=MULT_LEVEL, citation=MULT_CITE,
+                test=WILCOXON,
                 scope='ladder, few-shot and non-kinase paired Wilcoxon tests, less the '
                       'non-kinase rows listed under family_excluded as duplicates of a '
                       'test already in the family; the equivalence '
@@ -788,6 +855,67 @@ def multiplicity(ct):
                                'about any of them (see intervals there)',
                 _meta=dict(sources=['results/contrasts.json',
                                     'results/nonkinase.json'], **versions()))
+
+
+# the fold the training-regime counts below are measured on, named by a rule so
+# it does not depend on which targets the cohort holds
+REGIME_FOLD_RULE = ('the first of the reference arm\'s scored targets in sorted '
+                    'order, on the primary cohort')
+# how each panel arm is trained, as implemented. The forest arms fit every
+# training row of the fold under balanced class weights; the graph arms hold one
+# part in GRAPH_TRAIN.inner_splits of those rows back for early stopping and
+# minimise an unweighted loss; the boosted arm fits every row unweighted.
+REGIMES = {
+    'cell_1000': ('forest', 'balanced: sklearn class_weight="balanced"'),
+    'xgb_morgan': ('boosted', 'none: the XGBoost arm sets no scale_pos_weight'),
+    'knn_morgan': ('neighbour', 'none: the Tanimoto kNN minimises no loss'),
+    'chemberta': ('forest', 'balanced: sklearn class_weight="balanced"'),
+    'morgan_esm': ('forest', 'balanced: sklearn class_weight="balanced"'),
+    'gin': ('graph', 'none: binary_cross_entropy_with_logits, unweighted'),
+    'bond_mpnn': ('graph', 'none: binary_cross_entropy_with_logits, unweighted')}
+
+
+def training_regimes():
+    """The panel's training regimes as numbers on one fold: the rows each arm
+    fits, the rows it holds back for inner validation, and its class weighting.
+    The forest and boosted arms take the fold's training mask whole; the graph
+    arms' counts are read from the split they actually used."""
+    from src.cohort import load, masks
+    c = load()
+    fold = sorted(_load(REFERENCE)['per_target'])[0]
+    n_train = int(masks(fold, c)[0].sum())
+    seed = str(CANONICAL[0])
+    arms = {}
+    for arm, (regime, weighting) in REGIMES.items():
+        if regime == 'graph':
+            rows = _load(arm)['inner_split_rows'][seed]
+            if fold not in rows:
+                raise ValueError(f'{arm} records no inner split for fold {fold}, '
+                                 f'so its training rows there are unknown')
+            r = rows[fold]
+            if r['train_rows'] != n_train:
+                raise ValueError(
+                    f'{arm} trained on {r["train_rows"]} rows of fold {fold} and '
+                    f'the reference on {n_train}: the arms are not on the same '
+                    f'fold and the regimes are not comparable')
+            fit, held = r['fit_rows'], r['inner_validation_rows']
+        else:
+            fit, held = n_train, 0
+        arms[arm] = dict(regime=regime, training_rows=n_train, fit_rows=fit,
+                         inner_validation_rows=held, class_weighting=weighting)
+    return dict(
+        fold=fold, fold_rule=REGIME_FOLD_RULE, seed=CANONICAL[0],
+        arms=arms,
+        asymmetry='the arms of this panel are not trained alike: the forest arms '
+                  'fit every training row of the fold under balanced class '
+                  'weights, the graph arms fit the fold\'s training rows less the '
+                  'part they hold back for early stopping and minimise an '
+                  'unweighted loss, and the boosted arm fits every row '
+                  'unweighted. The counts above are that difference on one fold',
+        scope='a verdict here is about the implemented recipes, this training '
+              'regime and this feature map at this cohort size, and not about the '
+              'architectures in general: an architecture trained under another '
+              'regime is not what was compared')
 
 
 def _eq_verdict(lo, hi, m):
@@ -921,7 +1049,9 @@ def equivalence():
                         "assumes independence, so the required-n figures are, if "
                         "anything, optimistic (Demsar, JMLR 2006, 7:1-30)"
     )
-    return dict(sesoi=SESOI_AUROC, resolution=resolution, powered_equivalence=powered_equivalence,
+    return dict(sesoi=SESOI_AUROC, resolution=resolution,
+                training_regimes=training_regimes(),
+                powered_equivalence=powered_equivalence,
                 sesoi_reason='smallest AUROC difference that would alter a practical '
                              'held-out-target screening decision',
                 rule='90% target-clustered bootstrap interval of the mean paired '

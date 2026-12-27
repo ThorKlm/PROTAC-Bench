@@ -5,11 +5,16 @@ import numpy as np, pandas as pd
 sys.path.insert(0, '.')
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score
+from src.cohort import load
 from src.seeds import CANONICAL
 from src.data_utils import compute_morgan
 from src.engine import versions, RF as BASE_RF, NJOBS
 
 ARMS = ('random', 'cross_publication', 'loto')
+# the two arms of the headline contrast. The paired cohort is defined by these
+# alone, so an unconstructible random comparison is recorded as a withheld fold
+# of the random arm and never removes a fold from the contrast's cohort.
+HEADLINE_ARMS = ('cross_publication', 'loto')
 # the rows each arm scores. A difference between two arms is computed only where
 # both score the same rows, the comparability rule of arm_contrasts in
 # experiments/script_08_contrasts.py applied to the evaluation set.
@@ -73,12 +78,30 @@ def run_seed(X, y, tg, smi, doi, folds, seed):
             }
             pos, neg = trows[y[trows] == 1], trows[y[trows] == 0]
             npos = int((y[te] == 1).sum()); nneg = int(len(te) - npos)
-            if npos >= 1 and nneg >= 1 and npos + nneg < len(trows):
+            rec['random'] = None
+            if npos < 1 or nneg < 1 or npos + nneg >= len(trows):
+                # no class-matched sample of the target's own rows exists; the
+                # fold is recorded as withheld for this arm with the counts that
+                # made it so, and stays in the headline cohort
+                rec['random_withheld'] = (
+                    f'no class-matched sample of the {len(trows)} rows of '
+                    f'{spec["target_uniprot"]} exists for a held publication of '
+                    f'{npos} active and {nneg} inactive rows')
+            elif len(pos) < npos or len(neg) < nneg:
+                rec['random_withheld'] = (
+                    f'{spec["target_uniprot"]} carries {len(pos)} active and '
+                    f'{len(neg)} inactive rows, too few to match the held '
+                    f'publication\'s {npos} and {nneg} without replacement')
+            else:
                 ter = np.concatenate([rng.choice(pos, npos, replace=False),
                                       rng.choice(neg, nneg, replace=False)])
-                rec['random'] = auc(X, y, exclude_compounds(np.setdiff1d(allidx, ter), ter), ter, seed)
-            else:
-                rec['random'] = None
+                rec['random'] = auc(
+                    X, y, exclude_compounds(np.setdiff1d(allidx, ter), ter),
+                    ter, seed)
+                if rec['random'] is None:
+                    rec['random_withheld'] = (
+                        'the class-matched sample or its training complement '
+                        'carries one class, so no AUROC is defined on it')
             out[key] = rec
     return out
 
@@ -94,6 +117,10 @@ def main():
     tg = df.target_uniprot.astype(str).values
     X = compute_morgan(df.smiles.tolist())
     folds = json.load(open(FOLD_FILE))
+    outside = sorted(set(folds) - {'_meta'} - set(load()['cohort']))
+    if outside:
+        raise ValueError(f'{FOLD_FILE} holds targets outside the primary '
+                         f'cohort: {outside}')
     t0 = time.time()
     prov = pd.read_csv("data/row_provenance.csv")
     if len(prov) != len(df) or prov.doi.isna().any():
@@ -105,9 +132,21 @@ def main():
     }
 
     common = None
-    dropped = {}  # folds where some arm was single-class, per seed
+    dropped = {}        # folds where a headline arm was single-class, per seed
+    withheld = {}       # folds where the random comparison does not exist
     for s, f in per_seed.items():
-        ok = {k for k, v in f.items() if all(isinstance(v.get(a), float) for a in ARMS)}
+        ok = set()
+        for k, v in f.items():
+            absent = [a for a in ARMS if a not in v]
+            if absent:
+                raise KeyError(
+                    f'seed {s} fold {k} records no {absent} arm: every arm of '
+                    f'{ARMS} is written for every fold, so a missing key is a '
+                    f'broken run and not an unavailable comparison')
+            if all(isinstance(v[a], float) for a in HEADLINE_ARMS):
+                ok.add(k)
+            if not isinstance(v['random'], float):
+                withheld.setdefault(str(s), {})[k] = v['random_withheld']
         dropped[str(s)] = sorted(set(f) - ok)
         common = ok if common is None else (common & ok)
     common = sorted(common)
@@ -115,18 +154,28 @@ def main():
     for k in common:
         clusters.setdefault(k.split('|')[0], []).append(k)
     targets = sorted(clusters)
+    # the random arm's own cohort: the headline targets every one of whose folds
+    # carries a random value at every seed. A target the random comparison could
+    # not be constructed on is named here, not dropped from targets.
+    random_targets = [
+        t for t in targets
+        if all(isinstance(per_seed[s][k]['random'], float)
+               for s in per_seed for k in clusters[t])]
 
     cube = {s: {t: {a: float(np.mean([per_seed[s][k][a] for k in ks]))
-                    for a in ARMS} for t, ks in clusters.items()}
+                    for a in (ARMS if t in random_targets else HEADLINE_ARMS)}
+                for t, ks in clusters.items()}
             for s in per_seed}
 
-    def macro(tgs):
+    def macro(tgs, arms=HEADLINE_ARMS):
         return {a: float(np.mean([np.mean([cube[s][t][a] for t in tgs])
-                                  for s in cube])) for a in ARMS}
+                                  for s in cube])) for a in arms}
 
     if len(targets) < 2:
         raise ValueError("Fewer than two paired publication targets")
     point = macro(targets)
+    if random_targets:
+        point['random'] = macro(random_targets, ('random',))['random']
     rng = np.random.RandomState(BOOTSTRAP_SEED)
     con = []
     for _ in range(N_BOOTSTRAP):
@@ -135,7 +184,22 @@ def main():
         con.append(m['cross_publication'] - m['loto'])
 
     res = dict(
-        arms={a: round(point[a], 4) for a in ARMS},
+        arms={a: round(point[a], 4) for a in ARMS if a in point},
+        # the cohort each arm's point estimate is taken over: the headline arms
+        # over every paired target, the random comparison over the subset of
+        # them it could be constructed on, named rather than averaged away
+        arm_cohorts=dict(
+            cross_publication=len(targets), loto=len(targets),
+            random=len(random_targets)),
+        random_targets=random_targets,
+        random_targets_withheld=sorted(set(targets) - set(random_targets)),
+        n_folds_random_withheld={s: len(v) for s, v in withheld.items()},
+        folds_random_withheld=withheld,
+        random_withheld=None if random_targets else dict(
+            reason='no paired target carries a class-matched random comparison '
+                   'at every seed, so the arm has no point estimate and none is '
+                   'substituted',
+            n_targets=len(targets)),
         evaluation_rows=EVALUATION_ROWS,
         comparability='a difference between two arms is computed only where both arms '
                       'score the same rows, as recorded under evaluation_rows; '
@@ -165,6 +229,12 @@ def main():
         n_folds_dropped={s: len(v) for s, v in dropped.items()},
         folds_dropped={s: v for s, v in dropped.items() if v},
         _meta=dict(seeds=list(CANONICAL), n_targets=len(targets),
+                   n_targets_random=len(random_targets),
+                   cohort_rule='the paired cohort is the folds both headline '
+                               'arms scored; the random comparison does not '
+                               'define it, so a fold it could not be built on '
+                               'is recorded under folds_random_withheld and '
+                               'stays in the contrast',
                    n_paired_folds=len(common), n_bootstrap=N_BOOTSTRAP,
                    bootstrap_seed=BOOTSTRAP_SEED,
                    rf={k: v for k, v in RF.items() if k != 'n_jobs'},

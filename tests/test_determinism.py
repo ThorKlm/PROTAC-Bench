@@ -1,12 +1,19 @@
 """Two-process bitwise determinism assertion for the CUDA-only heads.
 
-The one op in this repository that torch 2.15 documents as deterministic for CPU
-only is `index_put_(accumulate=True)`, reached by BondMPNN's `h_new = msg[src]`
-gather-scatter (script_07_graph_heads.py) through `IndexBackward0`. On CUDA it is
-in neither of `torch.use_deterministic_algorithms`'s lists: it will not raise
-under `warn_only=False` and is not documented as deterministic, so float-order
-nondeterminism there would be silent. Nothing else in the suite runs anything
-twice and compares, so this is the only determinism measurement that exists.
+What is unguarded here is cuBLAS GEMM. `torch.use_deterministic_algorithms(True,
+warn_only=False)` covers every op the suite reaches that its lists name --
+`scatter_add_` behind PyG's pooling and `GINConv`, `index_add`, `index_select`
+and `Embedding`'s backward are all on the act-deterministically list -- and
+`index_put_(accumulate=True)` behind BondMPNN's `h_new = msg[src]`
+(script_07_graph_heads.py, `IndexBackward0`) is named by neither list, but on
+CUDA it routes through `index_put_with_sort_stub` into
+`indexing_backward_kernel*`, which walks each duplicate run sequentially rather
+than by atomics; both symbols are present in this build's libtorch_cuda.so. The
+`addmm` and `mm` calls of every neural head are the residue: the RuntimeError
+that once demanded `CUBLAS_WORKSPACE_CONFIG` is absent from this binary (the
+variable survives only as a workspace-size knob), so nothing raises and nothing
+is promised. Nothing else in the suite runs anything twice and compares, so this
+is the only determinism measurement that exists.
 
 It is therefore written to be the first check run on a rented GPU host, before
 the HPO search is paid for:
@@ -20,10 +27,10 @@ gradient and every head's test probabilities to an .npz, and compares them with
 bit-identity and not agreement. It exits 1 naming every array that differed, with
 the magnitude, so a failure is quotable as a measurement.
 
-Expect `GIN:*` and every `mlp:*` / `scalar_e3_gate` entry bit-identical;
-`BondMPNN:grad` is the one at risk. If it differs, the honest claim becomes "the
-bond-MPNN arm is seed-fixed but not bitwise reproducible on GPU", with the
-measured magnitude quoted.
+Expect every entry bit-identical. The `mlp:*` and `scalar_e3_gate`
+probabilities are the ones at risk, since those heads are dense GEMM; if one
+differs, the honest claim becomes "the neural heads are seed-fixed but not
+bitwise reproducible on this GPU", with the measured magnitude quoted.
 
 There is no CPU fallback by design: without a CUDA device there is nothing to
 measure, and a vacuous pass would be worse than no check at all, so the gate
@@ -54,9 +61,9 @@ def require_cuda():
         raise NoCudaDevice(
             f"the determinism assertion requires a CUDA device; torch "
             f"{torch.__version__} (CUDA {torch.version.cuda}) reports none. "
-            "It is not run on CPU: the op under test, index_put_(accumulate=True) "
-            "in BondMPNN's backward, is documented deterministic for CPU, so a "
-            "CPU run would pass without measuring anything.")
+            "It is not run on CPU: the surface under test is cuBLAS GEMM and "
+            "the CUDA gather-scatter kernels, neither of which a CPU run "
+            "exercises, so it would pass without measuring anything.")
 
 
 # the molecules are repeated so one batch is large enough that atomic
@@ -77,7 +84,7 @@ def emit(path):
     from experiments.script_07_graph_heads import (
         mol_to_graph, GIN, BondMPNN, DataLoader)
     from experiments.script_15_hpo_search import train_and_predict
-    from experiments.script_18_hpo_validate import FixedTrial
+    from experiments.script_18_hpo_reevaluate import FixedTrial
 
     dev = torch.device("cuda")
     seed_torch(CANONICAL[0])
@@ -118,8 +125,8 @@ def emit(path):
             FixedTrial(params), X, y, te, dims, CANONICAL[0], dev,
             groups, test_groups)
     out["scalar_e3_gate"] = train_and_predict(
-        FixedTrial(dict(head_type="scalar_e3_gate", attn_lr=1e-3,
-                        attn_dropout=0.1)),
+        FixedTrial(dict(head_type="scalar_e3_gate", gate_lr=1e-3,
+                        gate_dropout=0.1)),
         X, y, te, dims, CANONICAL[0], dev, groups, test_groups)
 
     np.savez(path, **out)

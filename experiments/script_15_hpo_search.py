@@ -58,7 +58,7 @@ def _require(path):
 def _target_ids():
     if 'target_ids' not in _CACHE:
         _CACHE['target_ids'] = [str(x) for x in np.load(
-            _require(f'{EMB_DIR}/target_ids.npy'), allow_pickle=True)]
+            _require(f'{EMB_DIR}/target_ids.npy'), allow_pickle=False)]
     return _CACHE['target_ids']
 
 
@@ -313,8 +313,10 @@ def build_features(trial, df):
 
 
 # prediction heads
-class SimplifiedAttentionHead(torch.nn.Module):
-    """Scalar dot-product gate over molecular context and E3 features."""
+class ScalarGateE3Head(torch.nn.Module):
+    """A scalar sigmoid gate over the E3 block: the gate is sigmoid of the scaled
+    dot product of the molecular query and the E3 key, and scales the E3 vector.
+    One scalar per row, so it is a gate and not token-level attention."""
 
     def __init__(self, mol_dim, e3_dim, proj_dim=256, dropout=0.1):
         super().__init__()
@@ -322,15 +324,15 @@ class SimplifiedAttentionHead(torch.nn.Module):
             torch.nn.Linear(mol_dim, proj_dim), torch.nn.ReLU())
         self.e3_proj = torch.nn.Sequential(
             torch.nn.Linear(e3_dim, proj_dim), torch.nn.ReLU())
-        self.attn_scale = proj_dim ** 0.5
+        self.gate_scale = proj_dim ** 0.5
         self.head = torch.nn.Sequential(
             torch.nn.Dropout(dropout), torch.nn.Linear(proj_dim * 2, 1))
 
     def forward(self, mol_features, e3_features):
         q = self.protac_proj(mol_features)
         k = self.e3_proj(e3_features)
-        attn = torch.sigmoid(torch.sum(q * k, dim=-1, keepdim=True) / self.attn_scale)
-        return self.head(torch.cat([q, attn * k], dim=-1)).squeeze(-1)
+        gate = torch.sigmoid(torch.sum(q * k, dim=-1, keepdim=True) / self.gate_scale)
+        return self.head(torch.cat([q, gate * k], dim=-1)).squeeze(-1)
 
 
 # fusion architectures: how the ligand (mol) and target (prot) blocks combine
@@ -552,8 +554,8 @@ def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device,
 
     if head != "scalar_e3_gate" or not dims["e3"]:
         raise ValueError("Invalid E3-gate configuration")
-    lr = trial.suggest_float("attn_lr", 1e-4, 1e-2, log=True)
-    dropout = trial.suggest_float("attn_dropout", 0.0, 0.5)
+    lr = trial.suggest_float("gate_lr", 1e-4, 1e-2, log=True)
+    dropout = trial.suggest_float("gate_dropout", 0.0, 0.5)
     seed_torch(trial_seed)
 
     a = dims['mol'] + dims['prot']
@@ -563,8 +565,8 @@ def train_and_predict(trial, X_train, y_train, X_test, dims, trial_seed, device,
                 torch.from_numpy(X[:, a:b].astype(np.float32)).to(device))
     mol_tr, e3_tr = tensors(X_train)
     mol_te, e3_te = tensors(X_test)
-    model = SimplifiedAttentionHead(mol_dim=mol_tr.shape[1], e3_dim=dims['e3'],
-                                    proj_dim=256, dropout=dropout).to(device)
+    model = ScalarGateE3Head(mol_dim=mol_tr.shape[1], e3_dim=dims['e3'],
+                             proj_dim=256, dropout=dropout).to(device)
     return _train_torch(model, lambda m, i: m(mol_tr[i], e3_tr[i]),
                         lambda m: m(mol_te, e3_te), y_train, trial_seed, device, lr, split=split)
 
@@ -708,7 +710,26 @@ def run_search(args):
         trial_budget=dict(
             study_seeds=list(STUDY), n_trials=args.n_trials,
             n_random=args.n_random
-        )
+        ),
+        # what two searched names denote, recorded with the study so neither is
+        # read as more than it is
+        features=dict(
+            fragment_blocks="fragment_mode selects among three 512-bit Morgan "
+                            "r2 blocks built from the BRICS cuts of the "
+                            "molecule: its fragments are ranked by heavy-atom "
+                            "count and each block is seeded from the atoms of "
+                            "one rank, the largest, the second largest and the "
+                            "union of the remainder, with every environment "
+                            "expanded on the intact molecule so that bits cross "
+                            "a cut boundary. They are fingerprint contexts over "
+                            "ranked fragments, not a warhead, linker and "
+                            "E3-ligand decomposition: nothing here identifies "
+                            "which fragment is which",
+            e3_head="the scalar_e3_gate head applies one scalar sigmoid gate "
+                    "per row, the scaled dot product of the molecular query and "
+                    "the E3 key, scaling the projected E3 vector before the "
+                    "output layer. It is a scalar gate and not token-level "
+                    "attention: there are no positions to attend over")
     )
 
     for seed in STUDY:

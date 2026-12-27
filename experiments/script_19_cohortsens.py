@@ -5,19 +5,27 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if __name__ != '__main__':
     raise ImportError('this module runs top-level work on import; run as a script')
 from src.seeds import CANONICAL
-from src.cohort import load, DEFINITION
+from src.cohort import load, DEFINITION, GATES
 from src.engine import run
 from src.data_utils import compute_morgan, MORGAN_BITS, MORGAN_RADIUS
+from reproduce import ARMS
 
 SEEDS = CANONICAL
 OUT = 'results/cohort_sensitivity.json'
-DECLARED = 'results/cell_1000.json'  # the committed reference arm over the primary cohort, reused
-REF_SPEC = dict(morgan=True, transfer=False, admet_ai=False, k=0, reps=5)  # the reference cell_1000 configuration
-# one factor varied at a time; the held factor stays at the declared value
-SETTINGS = [('min_n_5', dict(min_n=5, min_rate=0.1, max_rate=0.9)),
-            ('min_n_20', dict(min_n=20, min_rate=0.1, max_rate=0.9)),
-            ('rate_005_095', dict(min_n=10, min_rate=0.05, max_rate=0.95)),
-            ('rate_02_08', dict(min_n=10, min_rate=0.2, max_rate=0.8))]
+REF_ARM = 'cell_1000'
+DECLARED = f'results/{REF_ARM}.json'  # the committed reference arm over the primary cohort, reused
+# the reference configuration is the registry's own entry, not a copy of it
+REF_SPEC = next(spec for nm, spec, *_ in ARMS if nm == REF_ARM)
+# one factor varied at a time, around the declared gates: min_n alone, or the
+# activity-rate pair, which is one factor with two bounds
+SETTINGS = [('min_n_5', dict(GATES, min_n=5)),
+            ('min_n_20', dict(GATES, min_n=20)),
+            ('rate_005_095', dict(GATES, min_rate=0.05, max_rate=0.95)),
+            ('rate_02_08', dict(GATES, min_rate=0.2, max_rate=0.8))]
+for _name, _gates in SETTINGS:
+    _moved = {k for k, v in _gates.items() if v != GATES[k]}
+    if not _moved or not (_moved <= {'min_n'} or _moved <= {'min_rate', 'max_rate'}):
+        raise ValueError(f'{_name} is not a one-factor variation of {GATES}')
 
 
 def compute(name, gates, X, Xa, dec_macro, dec_set):

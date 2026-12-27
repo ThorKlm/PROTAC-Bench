@@ -88,12 +88,18 @@ for name, spec in CELLS:
     print(f'{name:18s} macro={o["macro"]:.4f} seed_sd={o["seed_sd"]:.4f} '
           f'pt_sd={o["per_target_sd"]:.4f} tgt_se={o["target_se"]:.4f} '
           f'n={o["n_targets"]} [{(time.time()-t0)/60:.1f} min]', flush=True)
-    out['_meta'] = dict(seeds=SEEDS, morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
-                        varied='smiles_dedup',
-                        composite_targets=composites,
-                        constituent_exclusion_identical_pairs=identical,
-                        constituent_exclusion_effect=CONSTITUENT_EFFECT,
-                        trees=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
-                        class_weight=CLASS_WEIGHT,
-                        elapsed_min=round((time.time() - t0) / 60, 1), **versions())
-    json.dump(out, open(OUT, 'w'), indent=2)
+# written once, after every cell: an interrupted run leaves no file rather than
+# a partial one, which reproduce.result() would accept as complete
+out['_meta'] = dict(seeds=SEEDS, morgan_bits=MORGAN_BITS, radius=MORGAN_RADIUS,
+                    varied='smiles_dedup',
+                    composite_targets=composites,
+                    constituent_exclusion_identical_pairs=identical,
+                    constituent_exclusion_effect=CONSTITUENT_EFFECT,
+                    trees=N_ESTIMATORS, min_samples_leaf=MIN_SAMPLES_LEAF,
+                    class_weight=CLASS_WEIGHT,
+                    elapsed_min=round((time.time() - t0) / 60, 1), **versions())
+if sorted(k for k in out if k != '_meta') != sorted(n for n, _ in CELLS):
+    raise ValueError(f'{sorted(k for k in out if k != "_meta")} cells were '
+                     f'produced, not the declared {sorted(n for n, _ in CELLS)}')
+with open(OUT, 'x') as f:
+    json.dump(out, f, indent=2)

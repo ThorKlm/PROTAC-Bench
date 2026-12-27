@@ -209,7 +209,7 @@ def embedding(kind, c):
         M = np.load(_require_npy(f'{d}/chemberta_rows.npy'))
     elif kind == 'esm':
         P = np.load(_require_npy(f'{d}/esm2_650m_targets.npy'))
-        ids = [str(x) for x in np.load(_require_npy(f'{d}/target_ids.npy'), allow_pickle=True)]
+        ids = [str(x) for x in np.load(_require_npy(f'{d}/target_ids.npy'), allow_pickle=False)]
         pos = {t: i for i, t in enumerate(ids)}
         M = mean_pool_embeddings(P, pos, c['tg'])
     else:
@@ -268,11 +268,20 @@ def fold(c, X, Xa, item, seeds, spec, sparse=False):
         zero = s1.predict_proba(Fte)[:, 1]
         rng = np.random.RandomState((seed * 1000003 + zlib.crc32(t.encode())) % (2 ** 32))
         loc = np.arange(len(yte))
+        pb = np.flatnonzero(te)
         au, ap, za, zp, nq, dropped_reps = [], [], [], [], [], 0
+        selected = []
         for rep in range(spec.get('reps', 5)):
             shot = (select_stratified(loc, k, rng, zero) if shots == "band"
                     else rng.choice(loc, k, replace=False))
             rest = loc[~np.isin(c['smi'][te], c['smi'][te][shot])]
+            # the identity of the shots, recorded before the repetition is scored
+            # or dropped, so the query attrition is auditable from the artefact
+            selected.append(dict(
+                rep=rep, pb_index=pb[shot].tolist(),
+                n_shot_compounds=len(set(c['smi'][te][shot])),
+                n_query_rows=int(len(rest)), scored=bool(
+                    len(rest) >= 3 and len(np.unique(yte[rest])) > 1)))
             if len(rest) < 3 or len(np.unique(yte[rest])) < 2:
                 dropped_reps += 1
                 continue
@@ -291,7 +300,7 @@ def fold(c, X, Xa, item, seeds, spec, sparse=False):
             None,
             (len(au), dropped_reps,
              float(np.mean(za)) if za else None,
-             float(np.mean(zp)) if zp else None)
+             float(np.mean(zp)) if zp else None, selected)
         ))
     return out
 
@@ -323,7 +332,7 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
               and not spec.get('k', 0)
               and not any(spec.get(f) for f in ('transfer', 'admet_ai', 'chemberta', 'esm')))
     t0, per_seed, preds, drops = time.time(), {}, {}, {}
-    rep_drop = {}
+    rep_drop, shot_rows = {}, {}
     with tempfile.TemporaryDirectory() as td, \
             parallel_config(backend='loky', inner_max_num_threads=1):
         Xas = _shared(Xa, td, 'Xa') if spec.get('admet_ai') else None
@@ -339,7 +348,8 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
                     continue
                 auroc, ap, n, p, reps = r
                 if reps is not None:
-                    valid, drp, za, zp = reps
+                    valid, drp, za, zp, selected = reps
+                    shot_rows.setdefault(str(s), {})[nm] = selected
                     if drp:
                         rep_drop.setdefault(str(s), {})[nm] = drp
                 if auroc is None:
@@ -353,7 +363,10 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
                         valid_reps=valid
                     )
                 if store and p is not None:
+                    # pb_index keys every stored row to its corpus record, so a
+                    # prediction is traceable without assuming array order
                     preds.setdefault(str(s), {})[nm] = dict(
+                        pb_index=np.flatnonzero(te).tolist(),
                         y=c['y'][te].tolist(), p=p.tolist())
             per_seed[str(s)] = d
             drops[str(s)] = dropped
@@ -393,9 +406,41 @@ def run(name, spec, c, X, Xa, seeds, cohort=None, out=None, store=True,
         res['cell_random_state'] = ("sha256('<seed>:<rep>'), first four bytes "
                                     "big-endian: one random state per (seed, "
                                     "repetition) cell, distinct across the grid")
+        if spec.get('transfer'):
+            res['transfer_block_estimand'] = (
+                "the activity transfer block is built once per fold from the "
+                "training rows and training labels, before the k shot rows are "
+                "moved into training, and is not rebuilt after: a shot label "
+                "enters the adapted model through the classifier's fit alone "
+                "and never through the transfer feature of a query row, whose "
+                "neighbour pool stays the zero-shot training set. The estimand "
+                "is therefore adaptation of the head at a feature map fixed by "
+                "the zero-shot split, declared here rather than left to be read "
+                "off the order of the calls")
+        res['shot_rows'] = shot_rows
+        res['shot_rows_key'] = (
+            'seed -> fold -> one record per repetition, in repetition order: '
+            'pb_index, the 0-based rows of data/protac_bench.csv moved into '
+            'training, in selection order; n_shot_compounds, the distinct '
+            'canonical SMILES among them; n_query_rows, the rows of the fold left '
+            'after every row sharing a shot compound is removed; and scored, '
+            'false for a repetition the arm dropped, whose counts are in '
+            'n_reps_dropped. Recorded for every fold the arm attempted, including '
+            'the folds under folds_dropped')
         res['n_reps_dropped'] = {str(s): sum(rep_drop.get(str(s), {}).values()) for s in seeds}
         res['reps_dropped'] = {str(s): rep_drop[str(s)] for s in seeds if rep_drop.get(str(s))}
     if out:
+        if store and preds:
+            res['stored_predictions'] = dict(
+                file=os.path.basename(out).replace('.json', '_predictions.json'),
+                structure='seed -> fold -> {pb_index, y, p}, the three lists '
+                          'aligned element by element',
+                row_key='pb_index: the 0-based row position of the row in '
+                        'data/protac_bench.csv, which is the pb_index of '
+                        'data/row_provenance.csv, data/row_endpoints.csv and '
+                        'data/primary_row_ids.csv, so a stored prediction is '
+                        'keyed to a corpus record rather than to array order',
+                order='ascending pb_index within a fold')
         json.dump(res, open(out, 'w'), indent=1)
         if store and preds:
             json.dump(preds, open(out.replace('.json', '_predictions.json'), 'w'))

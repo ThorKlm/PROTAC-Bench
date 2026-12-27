@@ -19,6 +19,11 @@ PLM_SCALES = ('8M', '35M', '150M', '650M', '3B')
 EMB_DIR = 'data/embeddings'
 RF = dict(BASE_RF, n_jobs=NJOBS)
 OUT = 'results/plm_scaling.json'
+# the ladder's baseline is the reference arm's configuration recomputed by this
+# file's own loop; the two paths are required to agree to this tolerance, which
+# is loose beside the 1e-16 the multi-threaded forest's reduction order can move
+REFERENCE = 'results/cell_1000.json'
+AGREEMENT = 1e-4
 
 
 def _require(path):
@@ -31,7 +36,7 @@ def _require(path):
 def _scale_matrix(scale, c):
     P = np.load(_require(f'{EMB_DIR}/esm2_{scale.lower()}_targets.npy'))
     ids = [str(x) for x in np.load(_require(f'{EMB_DIR}/target_ids.npy'),
-                                   allow_pickle=True)]
+                                   allow_pickle=False)]
     pos = {t: i for i, t in enumerate(ids)}
     return mean_pool_embeddings(P, pos, c['tg'])
 
@@ -76,6 +81,21 @@ def main():
     Xm = compute_morgan(c['smi'].tolist() if hasattr(c['smi'], 'tolist') else list(c['smi']))
     t0, res = time.time(), {}
     res['morgan_only'] = _loto_macro(Xm, c)
+    ref = json.load(open(REFERENCE))
+    gap = abs(res['morgan_only']['macro_auroc'] - ref['macro_auroc'])
+    if gap > AGREEMENT or res['morgan_only']['n_targets_paired'] != ref['n_targets_paired']:
+        raise ValueError(
+            f"morgan_only is {res['morgan_only']['macro_auroc']} over "
+            f"{res['morgan_only']['n_targets_paired']} targets against the "
+            f"reference arm's {ref['macro_auroc']} over {ref['n_targets_paired']} "
+            f"in {REFERENCE}: the two code paths for one configuration disagree "
+            f"beyond {AGREEMENT}, so the ladder's baseline is not the reference")
+    res['morgan_only']['reference_agreement'] = dict(
+        reference=REFERENCE, reference_macro_auroc=ref['macro_auroc'],
+        difference=round(gap, 6), tolerance=AGREEMENT,
+        note='the same configuration fitted by src.engine.run on a sparse matrix '
+             'and by this file on a dense one; asserted equal within the '
+             'tolerance before the ladder is written')
     for scale in PLM_SCALES:
         M = _scale_matrix(scale, c)
         res[f'esm2_{scale}'] = dict(_loto_macro(np.hstack([Xm, M]), c),

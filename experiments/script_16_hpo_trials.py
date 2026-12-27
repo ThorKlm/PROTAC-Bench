@@ -18,8 +18,8 @@ CANDIDATE_MIN = 0.55    # pruning threshold below which a trial cannot be the ma
 TRIAL_SEED = 'hpo_seed * 1000 + trial.number'
 FLAGS = ('activity_transfer', 'e3_onehot', 'rdkit_desc', 'admet_ai_features',
          'normalize')
-# the reference for the maximum-over-trials optimism the anchor and hpo_validate measure
-OPTIMISM_REFERENCE = 'Cawley & Talbot 2010, JMLR 11:2079-2107'
+# the selection bias this statistic is not: see max_over_trials_spread
+SELECTION_BIAS_REFERENCE = 'Cawley & Talbot 2010, JMLR 11:2079-2107'
 
 
 def _bool(s):
@@ -67,7 +67,7 @@ def state_counts(states):
 
 def population(v, name):
     """Mean, sd and max of an objective population, labelled with the population it
-    is computed over; no max-over-trials inflation is claimed here."""
+    is computed over; no statistic of the maximum over trials is claimed here."""
     v = np.asarray(v, float)
     n = len(v)
     return dict(population=name, n=int(n),
@@ -76,9 +76,10 @@ def population(v, name):
                 max=round(float(v.max()), 4) if n else None)
 
 
-def max_over_trials_inflation(v, name):
-    """Maximum-over-trials inflation (max above mean) and its closed-form extreme-value
-    anchor sqrt(2 ln n) * sd, valid only on an iid sample, so computed only on the
+def max_over_trials_spread(v, name):
+    """How far the best trial of an objective population lies above its mean, with
+    the closed-form extreme-value scale sqrt(2 ln n) * sd of an iid sample of the
+    same size as a yardstick: valid only on an iid sample, so computed only on the
     complete unpruned random phase and reported with the count it used."""
     v = np.asarray(v, float)
     n = len(v)
@@ -88,7 +89,18 @@ def max_over_trials_inflation(v, name):
     return dict(population=name, n=int(n), mean=round(mean, 4), sd=round(sd, 4),
                 max=round(mx, 4), observed_max_above_mean=round(mx - mean, 4),
                 gaussian_asymptotic_scale=round(math.sqrt(2 * math.log(n)) * sd, 4),
-                reference=OPTIMISM_REFERENCE)
+                statistic='the spread of the objective across the trials of this '
+                          'population, each a distinct hyperparameter '
+                          'configuration, measured as the maximum above the mean '
+                          'and set beside the extreme-value scale an iid sample '
+                          'of this size would show',
+                not_selection_optimism='the trials differ in their '
+                          'hyperparameters, so the maximum above the mean is a '
+                          'difference between configurations, not the optimism '
+                          'of a selected configuration against its own '
+                          'out-of-sample value. No optimism of selection is '
+                          'measured here or derived from this field',
+                selection_bias_reference=SELECTION_BIAS_REFERENCE)
 
 
 def search_cohort(seed):
@@ -137,6 +149,7 @@ def search_description(seed, cohort):
         pruner=dict(name=pru['name'], n_warmup_steps=pru['n_warmup_steps'],
                     scope=pru['scope']),
         screening_active=scr['active'],
+        features=st.user_attrs["search_space"]["features"],
         source=f'study run_record and search_space user-attrs of hpo_v2_seed{seed}')
 
 
@@ -181,8 +194,8 @@ def main():
     cand = rnd[rnd.auroc > CANDIDATE_MIN]
     trial_population.append(population(cand.auroc, f'random_phase_candidates_above_{CANDIDATE_MIN}'))
 
-    # the max-over-trials statistic and its closed-form anchor only on the random phase
-    max_over_trials = max_over_trials_inflation(rnd.auroc, 'random_phase_completed')
+    # the max-over-trials spread and its closed-form anchor only on the random phase
+    spread = max_over_trials_spread(rnd.auroc, 'random_phase_completed')
 
     best = df.loc[df.auroc.idxmax()]
     best_config = best["params"]
@@ -235,7 +248,7 @@ def main():
                best_population='all_completed_pooled', best_config=best_config,
                state_counts=state_counts(states),
                trial_population=trial_population,
-               max_over_trials=max_over_trials,
+               max_over_trials_spread=spread,
                per_head=per_head, flag_marginals=flag_marginals, top_configs=top_configs,
                search_cohort=cohort,
                screening=screening_record(present[0]),

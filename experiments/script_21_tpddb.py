@@ -1,7 +1,7 @@
 """Reference LOTO evaluation on the quantitative TPDdb cohort."""
 import json
 import numpy as np
-from src.cohort import load
+from src.cohort import load, GATES
 from src.data_utils import compute_morgan
 from src.engine import run
 from src.seeds import CANONICAL
@@ -10,7 +10,7 @@ from src.seeds import CANONICAL
 def main():
     c = load(
         data="data/tpddb_dc50.csv",
-        gates=dict(min_n=10, min_rate=0.1, max_rate=0.9)
+        gates=dict(GATES)
     )
 
     actual = (

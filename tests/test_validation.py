@@ -15,6 +15,7 @@ temporary directory. Standalone (python tests/test_validation.py) or under
 pytest; completes in seconds on CPU.
 """
 import inspect
+import json
 import os
 import re
 import sys
@@ -26,6 +27,7 @@ os.chdir(ROOT)  # the suite addresses its inputs by paths relative to the repo r
 
 import numpy as np
 
+from src.cohort import folds_from_file
 from src.data_utils import admet_ai_columns, load_admet_ai
 from src.engine import run, validate_spec
 from src.seeds import CANONICAL
@@ -184,6 +186,28 @@ def write_admet_csv(directory, columns, rows=4):
     return path
 
 
+# released fold files are read by index, and NumPy takes a negative index from
+# the end of the corpus, so a fold file naming one would hold out a row it does
+# not list. (label, the fold entry written, message pattern)
+FOLD_REJECTED = [
+    ('a negative row index', {'F': {'test_indices': [0, -1]}},
+     r'holds negative row indices \[-1\]'),
+    ('a duplicate row index', {'F': {'test_indices': [0, 1, 1]}},
+     r'holds duplicate row indices \[1\]'),
+    ('a row index beyond the corpus', {'F': {'test_indices': [0, 4]}},
+     r'holds row indices at or beyond the 4 corpus rows: \[4\]'),
+    ('a bare list of row indices', {'F': [0, -2]},
+     r'holds negative row indices \[-2\]'),
+]
+
+
+def write_fold_file(directory, entry):
+    path = os.path.join(directory, 'folds.json')
+    with open(path, 'w') as f:
+        json.dump(dict(_meta={'n_targets': 1}, **entry), f)
+    return path
+
+
 def raises_named(call, exc, pattern, label):
     """The call must raise exactly `exc`, with a message matching `pattern`."""
     try:
@@ -256,8 +280,86 @@ def test_graph_training_regime_matches_the_code():
         assert any(term in str(v) for v in GRAPH_TRAIN.values()), term
 
 
+@parametrize('label,entry,pattern', FOLD_REJECTED, ids=[c[0] for c in FOLD_REJECTED])
+def test_invalid_fold_indices_are_rejected_by_name(label, entry, pattern):
+    c = {'tg': np.array(['A', 'A', 'B', 'B'])}
+    with tempfile.TemporaryDirectory() as d:
+        path = write_fold_file(d, entry)
+        raises_named(lambda: folds_from_file(c, path), ValueError, pattern, label)
+
+
+def test_declared_fold_indices_are_accepted():
+    c = {'tg': np.array(['A', 'A', 'B', 'B'])}
+    with tempfile.TemporaryDirectory() as d:
+        folds = folds_from_file(c, write_fold_file(d, {'F': {'test_indices': [1, 3]}}))
+    assert [nm for nm, _ in folds] == ['F']
+    assert folds[0][1].tolist() == [False, True, False, True]
+
+
+def test_wilcoxon_resolution_is_what_the_call_does():
+    """The recorded resolution of scipy.stats.wilcoxon at method="auto" must be
+    the branch the call actually took, including under ties, where the exact
+    null no longer holds: the declared metadata is checked against the library,
+    not against its docstring."""
+    from scipy.stats import wilcoxon
+    from experiments.script_08_contrasts import _resolution, paired
+
+    def p_at(d, method):
+        return float(wilcoxon(np.asarray(d, float), method=method,
+                              zero_method='wilcox').pvalue)
+
+    untied = np.random.RandomState(1).normal(size=20)
+    tied_large = np.array([0.1] * 7 + [-0.2] * 6 + [0.3, 0.4, -0.5, 0.6, 0.7,
+                                                    0.8, 0.9])
+    tied_small = np.array([0.1, 0.1, 0.1, -0.2, -0.2, 0.3, 0.4, -0.5, 0.6, 0.7])
+    with_zeros = np.array([0.0, 0.0, 0.0] + tied_small.tolist())
+    # an untied 52-pair vector carrying two zeros: the case that separates the
+    # branch rule from the statistic's effective n. Fifty non-zero differences
+    # would be inside the exact branch's cut-off, but the decision is made on
+    # the full vector of 52 and the two zeros disqualify the exact branch twice
+    # over, so scipy returns the asymptotic p.
+    signs = np.where(np.arange(50) % 2, 1.0, -1.0)
+    untied_52_with_zeros = np.concatenate(
+        [np.arange(1, 51) / 100 * signs, [0.0, 0.0]])
+
+    assert _resolution(untied)['method'] == 'exact'
+    assert p_at(untied, 'auto') == p_at(untied, 'exact')
+
+    r = _resolution(tied_large)
+    assert r['method'] == 'asymptotic' and r['tied_absolute_differences']
+    assert p_at(tied_large, 'auto') == p_at(tied_large, 'asymptotic')
+    assert p_at(tied_large, 'auto') != p_at(tied_large, 'exact')
+
+    r = _resolution(tied_small)
+    assert r['method'] == 'exhaustive permutation' and r['n_differences'] == 10
+    assert p_at(tied_small, 'auto') not in (p_at(tied_small, 'exact'),
+                                            p_at(tied_small, 'asymptotic'))
+
+    # a zero difference disqualifies the exact branch as a tie does, and both
+    # cut-offs are on the full paired vector: 13 pairs of which 3 are zero is
+    # resolved by permutation, not by the exact branch the 10 non-zero
+    # differences would otherwise reach
+    r = _resolution(with_zeros)
+    assert r['method'] == 'exhaustive permutation'
+    assert (r['n_pairs'], r['n_differences'], r['n_zero_differences']) == (13, 10, 3)
+
+    r = _resolution(untied_52_with_zeros)
+    assert r['method'] == 'asymptotic' and not r['tied_absolute_differences']
+    assert (r['n_pairs'], r['n_differences'], r['n_zero_differences']) == (52, 50, 2)
+    assert (p_at(untied_52_with_zeros, 'auto')
+            == p_at(untied_52_with_zeros, 'asymptotic')
+            != p_at(untied_52_with_zeros, 'exact'))
+
+    # every difference zero: no test is made and the reason is recorded
+    keys = [f't{i}' for i in range(5)]
+    flat = {k: 0.5 for k in keys}
+    t, dl, p = paired(flat, dict(flat))
+    assert p is None and _resolution(dl) is None
+    assert len(t) == len(keys) and not dl.any()
+
+
 def test_case_labels_are_unique():
-    for cases in (REJECTED, DECLARED, MISMATCHED, ADMET_REJECTED):
+    for cases in (REJECTED, DECLARED, MISMATCHED, ADMET_REJECTED, FOLD_REJECTED):
         labels = [c[0] for c in cases]
         assert len(labels) == len(set(labels))
 
@@ -271,12 +373,19 @@ if __name__ == '__main__':
         test_mismatched_inputs_are_rejected_by_name(*case)
     for case in ADMET_REJECTED:
         test_admet_ai_block_columns_are_rejected_by_name(*case)
+    for case in FOLD_REJECTED:
+        test_invalid_fold_indices_are_rejected_by_name(*case)
+    test_declared_fold_indices_are_accepted()
     test_declared_admet_ai_block_is_accepted()
     test_graph_training_regime_matches_the_code()
+    test_wilcoxon_resolution_is_what_the_call_does()
     test_case_labels_are_unique()
     print(f'validation test passed: {len(REJECTED)} specifications rejected by name, '
           f'{len(DECLARED) - len(RF_ACCEPTED)} declared specifications and '
           f'{len(RF_ACCEPTED)} boundary forest overrides accepted, '
           f'{len(MISMATCHED)} input mismatches rejected by name, '
           f'{len(ADMET_REJECTED)} ADMET-AI column layouts rejected by name, '
-          f'graph training regime agrees with the code')
+          f'{len(FOLD_REJECTED)} fold-index faults rejected by name, '
+          f'graph training regime agrees with the code, '
+          f'Wilcoxon resolution agrees with scipy under ties, zeros and the '
+          f'52-pair cut-off')

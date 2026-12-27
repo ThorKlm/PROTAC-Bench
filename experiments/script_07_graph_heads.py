@@ -27,7 +27,7 @@ except ImportError as e:
                       'baselines; install from requirements.txt') from e
 
 from rdkit import Chem
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import roc_auc_score, average_precision_score
 
 from src.cohort import DEFINITION, load as load_cohort, masks, meta as cohort_meta
 from src.engine import git_commit
@@ -46,6 +46,11 @@ def require_cuda():
 # loaders below, so no value is written twice. GRAPH_TRAIN is recorded in the
 # _meta of both graph arms (merge) and of the graph protocol heads (script_05),
 # which otherwise carried the input dimensions alone.
+# the shard _meta fields that may legitimately differ between shards of one arm:
+# when the shard was written and which seeds it covers. merge() requires every
+# other field to agree across shards and keeps these per shard.
+PER_SHARD_META = ('seeds', 'timestamp')
+
 HIDDEN = 64
 DEPTH = 3
 LR = 1e-3
@@ -299,11 +304,13 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
     model_kwargs = model_kwargs or {}
 
     all_seed_results = {}
+    all_seed_ap = {}
     all_seed_dropped = {}
+    all_seed_rows = {}
     for seed in seeds:
         seed_torch(seed)
         np.random.seed(seed)
-        per_target = {}
+        per_target, per_target_ap, rows = {}, {}, {}
         dropped = []
 
         for tgt, train_mask, test_mask in folds:
@@ -320,7 +327,12 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
                 continue
 
             seed_torch(seed)
+            n_train_rows = len(train_graphs)
             train_graphs, val_graphs = graph_split(train_graphs, seed)
+            # the training rows this head fits on and the rows it holds back for
+            # early stopping, measured on the split it actually used
+            rows[tgt] = dict(train_rows=n_train_rows, fit_rows=len(train_graphs),
+                             inner_validation_rows=len(val_graphs))
 
             train_loader = DataLoader(train_graphs, batch_size=BATCH_SIZE, shuffle=True)
             val_loader = DataLoader(val_graphs, batch_size=BATCH_SIZE)
@@ -338,8 +350,11 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
                     preds.extend(out.cpu().numpy().tolist())
 
             per_target[tgt] = roc_auc_score(y_test_actual, preds)
+            per_target_ap[tgt] = float(average_precision_score(y_test_actual, preds))
 
         all_seed_results[seed] = per_target
+        all_seed_ap[seed] = per_target_ap
+        all_seed_rows[seed] = rows
         all_seed_dropped[seed] = dropped
         print(f'  seed {seed}: {len(per_target)} targets, '
               f'mean={np.mean(list(per_target.values())):.3f}')
@@ -358,6 +373,8 @@ def gnn_loto(model_cls, graphs, folds, device, seeds, model_kwargs=None):
                                     for r in all_seed_results.values()], ddof=1))
                      if len(all_seed_results) > 1 else None,
         'per_seed': {str(s): r for s, r in all_seed_results.items()},
+        'per_seed_ap': {str(s): r for s, r in all_seed_ap.items()},
+        'inner_split_rows': {str(s): r for s, r in all_seed_rows.items()},
         'dropped': {str(s): d for s, d in all_seed_dropped.items()},
     }
 
@@ -416,13 +433,14 @@ def merge(shard_dir, outdir='results'):
     """One artefact per architecture from the per-seed shards.
 
     Written in the engine's schema so the printer reads these like any other
-    arm. Average precision is absent because gnn_loto does not compute it.
+    arm, average precision included.
     """
     import glob
     shards = sorted(glob.glob(os.path.join(shard_dir, '*.json')))
     if not shards:
         raise SystemExit(f'no shards in {shard_dir}')
     per_arch, per_arch_drops, metas = defaultdict(dict), defaultdict(dict), []
+    per_arch_ap, per_arch_rows = defaultdict(dict), defaultdict(dict)
     expected_seeds = [str(s) for s in CANONICAL]
     architectures = {"GIN": "gin", "bond-MPNN": "bond_mpnn"}
 
@@ -441,14 +459,35 @@ def merge(shard_dir, outdir='results'):
         for arch in architectures:
             v = d[arch]
             scores, dropped = v["per_seed"], v["dropped"]
-            if set(scores) != shard_seeds or set(dropped) != shard_seeds:
+            aps, rows = v["per_seed_ap"], v["inner_split_rows"]
+            if (set(scores) != shard_seeds or set(dropped) != shard_seeds
+                    or set(aps) != shard_seeds or set(rows) != shard_seeds):
                 raise ValueError(f"Seed coverage mismatch: {sp}/{arch}")
             if set(scores) & set(per_arch[arch]):
                 raise ValueError(f"Duplicate shard seeds: {sp}/{arch}")
             if any(not x for x in scores.values()):
                 raise ValueError(f"Empty graph scores: {sp}/{arch}")
+            if any(set(aps[s]) != set(scores[s]) or set(rows[s]) != set(scores[s])
+                   for s in shard_seeds):
+                raise ValueError(f"Target coverage mismatch: {sp}/{arch}")
             per_arch[arch].update(scores)
+            per_arch_ap[arch].update(aps)
+            per_arch_rows[arch].update(rows)
             per_arch_drops[arch].update(dropped)
+
+    # the first shard's metadata stood for all ten; it is now checked. Every
+    # field but the per-shard ones must agree across shards, since the merged
+    # _meta carries one copy of them for the whole arm.
+    fixed = [{k: v for k, v in m.items() if k not in PER_SHARD_META}
+             for m in metas]
+    for sp, m in zip(shards[1:], fixed[1:]):
+        differing = sorted(k for k in set(m) | set(fixed[0])
+                           if m.get(k, 'absent') != fixed[0].get(k, 'absent'))
+        if differing:
+            raise ValueError(
+                f'{sp} records {differing} differently from {shards[0]}: the '
+                f'shards were produced under different cohorts, devices or '
+                f'training regimes, so one merged _meta cannot describe them')
 
     for arch, per_seed in per_arch.items():
         ss = expected_seeds
@@ -460,10 +499,14 @@ def merge(shard_dir, outdir='results'):
             raise ValueError(f"{arch}: fewer than two paired targets")
         mac = [float(np.mean([per_seed[x][t] for t in tg])) for x in ss]
         pt = np.array([np.mean([per_seed[x][t] for x in ss]) for t in tg])
+        per_seed_ap = per_arch_ap[arch]
+        aps = [float(np.mean([per_seed_ap[x][t] for t in tg])) for x in ss]
         name = architectures[arch]
         res = dict(arm=name, spec=dict(architecture=arch),
                    macro_auroc=round(float(np.mean(mac)), 4),
                    seed_sd=round(float(np.std(mac, ddof=1)), 4) if len(mac) > 1 else None,
+                   mean_ap=round(float(np.mean(aps)), 4),
+                   ap_seed_sd=round(float(np.std(aps, ddof=1)), 4) if len(aps) > 1 else None,
                    per_target_sd=round(float(pt.std(ddof=1)), 4),
                    target_se=round(float(pt.std(ddof=1) / len(pt) ** 0.5), 4),
                    n_targets_paired=len(tg),
@@ -477,8 +520,20 @@ def merge(shard_dir, outdir='results'):
                    # and deleted with it, so the artefact is their only record.
                    per_seed={x: {t: float(v) for t, v in sorted(per_seed[x].items())}
                              for x in ss},
-                   _meta={**{k: v for k, v in metas[0].items() if k != 'seeds'},
-                          'seeds': [int(x) for x in ss], 'n_shards': len(shards)})
+                   per_seed_ap={x: {t: float(v)
+                                    for t, v in sorted(per_seed_ap[x].items())}
+                                for x in ss},
+                   # the training rows each fold fitted on and the rows it held
+                   # back for early stopping, as GRAPH_TRAIN.inner_validation
+                   # split them: the measured side of this arm's training regime
+                   inner_split_rows={x: per_arch_rows[arch][x] for x in ss},
+                   _meta={**fixed[0],
+                          'seeds': [int(x) for x in ss], 'n_shards': len(shards),
+                          # the fields that legitimately differ per shard, kept
+                          # per shard rather than represented by the first
+                          'per_shard': {os.path.basename(sp):
+                                        {k: m[k] for k in PER_SHARD_META if k in m}
+                                        for sp, m in zip(shards, metas)}})
         out = os.path.join(outdir, f'{name}.json')
         json.dump(res, open(out, 'w'), indent=1)
         print(f'{out}: macro {res["macro_auroc"]} sd {res["seed_sd"]} '

@@ -26,6 +26,10 @@ OUT = "results/calibration.json"
 # (results/cell_1000.json) fits on all of them, so the model described here is
 # not that arm's model -- stated under fitted_model in the artefact.
 INNER_SPLITS = 5
+# Platt scaling is an L2-penalised logistic regression; scikit-learn's default
+# inverse penalty strength is passed explicitly so the regularisation the
+# calibrator carries is declared rather than inherited
+PLATT_C = 1.0
 
 def logit(p): p = np.clip(p, EPS, 1 - EPS); return np.log(p / (1 - p))
 def sig(z): return 1.0 / (1.0 + np.exp(-z))
@@ -100,7 +104,7 @@ def main():
             z = logit(model.predict_proba(X[cal])[:, 1])
             p = model.predict_proba(X[te])[:, 1]
             T = fit_T(z, c["y"][cal])
-            lr = LogisticRegression(solver="lbfgs").fit(
+            lr = LogisticRegression(solver="lbfgs", C=PLATT_C).fit(
                 z.reshape(-1, 1), c["y"][cal])
             if lr.n_iter_.max() >= lr.max_iter:
                 raise RuntimeError("Platt fit did not converge")
@@ -181,6 +185,8 @@ def main():
                           'same fold. Every raw-against-calibrated difference in '
                           'this artefact is therefore within one fitted model and '
                           'isolates the calibrator',
+        platt_penalty=f'L2, inverse strength C={PLATT_C} on the single logit '
+                      f'feature, refused unless lbfgs converges',
         not_the_reference_arm='this is not the calibration of results/cell_1000.json. '
                               'That arm fits one forest per fold on all of the '
                               'fold\'s training rows; no quantity in this artefact '

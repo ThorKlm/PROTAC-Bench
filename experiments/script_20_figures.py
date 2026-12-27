@@ -81,9 +81,20 @@ def common_targets(ds):
 
 
 def summary(a):
+    """Both dispersions of a (seed x target) block, named apart.
+
+    seed_sd is the spread of the per-seed macro values: a dispersion of the
+    estimate across seeds, not the sampling uncertainty of the estimand.
+    target_se is the target-clustered standard error of the seed-averaged
+    per-target values, the same estimand and estimator as src.engine.run's
+    target_se, and is what the error bars draw wherever a target axis exists."""
     values = a.mean(axis=1)
+    per_target = a.mean(axis=0)
+    n = a.shape[1]
     return dict(mean=float(values.mean()), seed_sd=float(values.std(ddof=1)),
-                n_targets=a.shape[1], n_seeds=a.shape[0],
+                per_target_sd=float(per_target.std(ddof=1)),
+                target_se=float(per_target.std(ddof=1) / n ** 0.5),
+                n_targets=n, n_seeds=a.shape[0],
                 per_seed_mean=values.tolist())
 
 
@@ -107,7 +118,9 @@ def protocol_ladder():
             stats = summary(values)
             data[name][label] = stats
             x = i + (j-1.5)*.19
-            m, sd = stats['mean'], stats['seed_sd']
+            # the error bar is the target-clustered standard error, which is the
+            # uncertainty of the estimand; seed_sd is recorded beside it
+            m, sd = stats['mean'], stats['target_se']
             a.bar(x, m, .17, yerr=sd, color=color, edgecolor='black',
                   linewidth=.6, capsize=2, label=label if i == 0 else None)
             a.scatter(x + np.linspace(-.055, .055, len(targets)), values.mean(axis=0),
@@ -119,7 +132,8 @@ def protocol_ladder():
     a.set_ylim(0, 1.12)
     a.set_ylabel('Macro AUROC')
     a.legend(fontsize=8, loc='lower center', ncol=2, framealpha=.9)
-    a.set_xlabel(f'{len(targets)} targets, {len(SEEDS)} seeds; mean ± SD')
+    a.set_xlabel(f'{len(targets)} targets, {len(SEEDS)} seeds; '
+                 f'mean ± target-clustered SE')
     sim = load('similarity.json')['primary_cohort']
     if sim['targets'] != targets or sim['cv_seed'] != CANONICAL[0]:
         raise ValueError('Similarity cohort or seed mismatch')
@@ -145,7 +159,11 @@ def protocol_ladder():
            transform=b.transAxes, ha='center', fontsize=8)
     fig.tight_layout()
     save(fig, 'protocol_ladder.pdf')
-    return dict(targets=targets, performance=data, similarity=simstats)
+    return dict(targets=targets, performance=data, similarity=simstats,
+                error_bar='target_se, the target-clustered standard error of the '
+                          'seed-averaged per-target AUROCs over the drawn '
+                          'targets; seed_sd is recorded per bar beside it and is '
+                          'not drawn')
 
 
 def equivalence():
@@ -183,6 +201,8 @@ def equivalence():
     drawn = {names[i]: dict(delta=r['delta'], ci90=r['ci90'], verdict=r['verdict'])
              for i, r in enumerate(rows)}
     return dict(reference=ref, sesoi=m, n_targets=n_targets,
+                error_bar='ci90, the target-clustered percentile interval '
+                          'results/equivalence.json carries, drawn verbatim',
                 order=names, comparisons=drawn,
                 verdicts={v: sum(d['verdict'] == v for d in drawn.values())
                           for v in ('equivalent', 'inconclusive', 'different')},
@@ -196,33 +216,39 @@ def contribution_budget():
     scores = {k: matrix(d['per_seed'], targets, 'auroc') for k,d in cells.items()}
     gains = {k: scores[k] - matrix(d['per_seed'], targets, 'zero_shot_auroc')
              for k,d in cells.items() if k.endswith('1')}
-    # T/A on common zero-shot query sets; K against its own matched query.
-    # keyed on the factor names used everywhere else; the axis labels, which
-    # contain newlines, are carried separately so they never enter a dict key
-    # and thence a flattened field path in the reproduction document.
+    # Panel A carries the two zero-shot cell differences alone: both are
+    # differences of full-query AUROCs between two cells on one query set, so one
+    # axis describes them. The few-shot factor is a within-cell matched-query
+    # gain, a different estimand on a smaller query set, and it is drawn on
+    # panel B's own axis rather than beside them. Keyed on the factor names used
+    # everywhere else; the axis labels, which contain newlines, are carried
+    # separately so they never enter a dict key and thence a flattened field
+    # path in the reproduction document.
     factors = {
-        'fewshot_k5': np.mean(list(gains.values()), axis=0),
         'admet_ai': np.mean([scores['1010']-scores['1000'], scores['1110']-scores['1100']], axis=0),
         'activity_transfer': np.mean([scores['1100']-scores['1000'], scores['1110']-scores['1010']], axis=0)
     }
-    FACTOR_LABELS = {'fewshot_k5': 'Few-shot\n(k=5)', 'admet_ai': 'ADMET-AI',
-                     'activity_transfer': 'Activity\ntransfer'}
+    FACTOR_LABELS = {'admet_ai': 'ADMET-AI', 'activity_transfer': 'Activity\ntransfer'}
     fig, (a,b) = plt.subplots(1,2,figsize=(12.6,3.8))
     fstats = {}
     for i, (name, values) in enumerate(factors.items()):
         s = fstats[name] = summary(values)
-        m, sd = s['mean'], s['seed_sd']
+        m, sd = s['mean'], s['target_se']
         a.bar(i,m,width=.65,yerr=sd,capsize=4,color=COLORS[i],edgecolor='black',linewidth=.6)
         a.scatter(i+np.linspace(-.18,.18,len(targets)),values.mean(axis=0),
                   s=12,c='black',alpha=.5,zorder=5)
         a.annotate(f'{m:+.4f}', (i,max(0,m+sd,values.mean(axis=0).max())), xytext=(0,5), textcoords='offset points',
                    ha='center',fontweight='bold',fontsize=8)
     a.set_xticks(range(len(factors)),[FACTOR_LABELS[k] for k in factors])
-    a.set_ylabel('Paired Δ AUROC')
+    a.set_ylabel('Paired Δ AUROC (full query set)')
     a.axhline(0,color=GREY,lw=.7)
-    a.set_xlabel(f'{len(targets)} common targets; {len(SEEDS)} seeds')
+    a.set_xlabel(f'{len(targets)} common targets; {len(SEEDS)} seeds; '
+                 f'mean ± target-clustered SE')
     a.margins(y=.16)
-    panel(a,'A','Morgan-anchored contributions')
+    panel(a,'A','Zero-shot cell differences')
+    # the few-shot factor the panel no longer shares an axis with, reported as a
+    # value rather than dropped: the same mean over the four k=5 cell gains
+    fewshot_k5 = summary(np.mean(list(gains.values()), axis=0))
 
     ks = (1,3,5,10)
     band = [load(n+'.json') for n in ('fewshot_k1','fewshot_k3','cell_1111','fewshot_k10')]
@@ -234,18 +260,34 @@ def contribution_budget():
         stats = [summary(matrix(d['per_seed'],shared,'auroc') -
                          matrix(d['per_seed'],shared,'zero_shot_auroc')) for d in ds]
         kstats[label] = dict(zip(map(str,ks),stats))
-        b.errorbar(ks,[s['mean'] for s in stats],yerr=[s['seed_sd'] for s in stats],
+        b.errorbar(ks,[s['mean'] for s in stats],yerr=[s['target_se'] for s in stats],
                    marker=marker,color=color,capsize=3,mec='black',mew=.5,lw=1.5,label=label)
     b.axhline(0,color=GREY,ls='--',lw=.8)
     b.set_xticks(ks)
-    b.set(xlabel=f'Labelled shots per target ({len(shared)} common targets, {len(SEEDS)} seeds)',
+    b.set(xlabel=f'Labelled shots per target ({len(shared)} common targets, '
+                 f'{len(SEEDS)} seeds; mean ± target-clustered SE)',
           ylabel='Matched-query AUROC gain')
     b.legend(fontsize=8,framealpha=.9)
-    panel(b,'B','Few-shot learning')
+    panel(b,'B','Few-shot learning (matched query)')
     fig.tight_layout()
     save(fig,'contribution_budget.pdf')
     return dict(factor_targets=targets, factor_estimates=fstats,
-                factor_definition='T and A: zero-shot Morgan pairs; K: within-cell matched query',
+                factor_definition='panel A: differences between two cells\' '
+                                  'full-query zero-shot AUROCs on one query set. '
+                                  'Panel B: within-cell gains against each '
+                                  'cell\'s own matched zero-shot query set, a '
+                                  'different estimand on a smaller query set, '
+                                  'which is why the two no longer share an axis',
+                fewshot_k5_matched_gain=dict(
+                    fewshot_k5,
+                    axis='panel B, at k=5 of the probability-banded series; not '
+                         'a bar of panel A',
+                    definition='the mean over the four k=5 cells of each cell\'s '
+                               'AUROC less its own matched zero-shot AUROC, over '
+                               'the panel A target set'),
+                error_bar='target_se, the target-clustered standard error of the '
+                          'seed-averaged per-target differences; seed_sd is '
+                          'recorded beside every estimate and is not drawn',
                 fewshot_targets=shared, fewshot=kstats)
 
 
@@ -289,6 +331,8 @@ def hpo_trials():
                 seeds=sorted(STUDY),
                 phases=sorted({r['phase'] for r in rows}),
                 by_parameter=stats,
+                error_bar='none: the panels draw one point per completed trial '
+                          'and no aggregate, so no dispersion is drawn',
                 series='one series per (seed, phase), jittered on the categorical '
                        'axis with a fixed random state; the jitter is cosmetic and '
                        'carries no value')
@@ -307,20 +351,27 @@ def hpo():
     for i,(m,e) in enumerate(zip(means,sd)):
         a.text(m+e+.35,i,f'{m:.1f}%',va='center',fontsize=8,fontweight='bold')
     a.set_xlim(0,max(means+sd)*1.17+1)
-    a.set_xlabel('fANOVA importance (%)')
-    panel(a,'A','All completed trials (2 studies)')
+    a.set_xlabel(f'fANOVA importance (%); mean ± SD across {len(STUDY)} studies')
+    panel(a,'A',f'All completed trials ({len(STUDY)} studies)')
     ref=load('cell_1000.json')['macro_auroc']
-    rows=load('hpo_validate.json')['configs']
+    rows=load('hpo_reevaluation.json')['configs']
     if len(rows)!=10 or any(r['n_seeds']!=len(SEEDS) for r in rows):
         raise ValueError('Incomplete HPO replay')
     x=np.array([r['search_objective'] for r in rows])
-    y=np.array([r['validated_auroc'] for r in rows])
-    err=np.array([r['seed_sd'] for r in rows])
-    lo=min(x.min(),(y-err).min(),ref)-.025
-    hi=max(x.max(),(y+err).max(),ref)+.025
-    # no identity line: the two axes are different stages, and hpo_validate.json
-    # withholds their difference for that reason (screening_difference)
-    nsc=load('hpo_validate.json')['screening_difference']['withheld']['targets']['search_objective']
+    y=np.array([r['reevaluated_auroc'] for r in rows])
+    # the target-clustered SE of the re-evaluated value, as the artefact records
+    # it; the screening objective is one seed over the screening cohort and
+    # carries no interval, so none is drawn on that axis
+    err=np.array([r['target_se'] for r in rows])
+    # No identity line and no identity framing: the two axes are different
+    # stages, hpo_reevaluation.json withholds their difference for that reason
+    # (screening_difference), and shared limits on a square axis would draw the
+    # diagonal the artefact declares absent (identity_line false). Each axis is
+    # therefore scaled to its own data.
+    xlo,xhi=x.min()-.025,x.max()+.025
+    ylo=min((y-err).min(),ref)-.025
+    yhi=max((y+err).max(),ref)+.025
+    nsc=load('hpo_reevaluation.json')['screening_difference']['withheld']['targets']['search_objective']
     b.axhline(ref,ls=':',color='black',lw=.8,label=f'RF / Morgan ({ref:.3f})')
     for i,r in enumerate(rows):
         color=ORANGE if r['rank']==1 else BLUE
@@ -328,35 +379,44 @@ def hpo():
                    mew=.5,capsize=3,lw=.9)
         if r['rank']==1:
             b.annotate('1',(x[i],y[i]),xytext=(5,5),textcoords='offset points',fontsize=9)
-    b.set(xlim=(lo,hi),ylim=(lo,hi),
+    b.set(xlim=(xlo,xhi),ylim=(ylo,yhi),
           xlabel=f'Search objective AUROC ({nsc} screening targets, 1 seed)',
-          ylabel=f'Full-cohort AUROC ({rows[0]["n_targets_evaluated"]} targets, '
-                 f'{len(SEEDS)} seeds)')
-    b.set_aspect('equal',adjustable='box')
+          ylabel=f'Expanded-cohort AUROC ({rows[0]["n_targets_evaluated"]} targets, '
+                 f'{len(SEEDS)} seeds; ± target-clustered SE)')
     b.legend(fontsize=8,framealpha=.9)
-    panel(b,'B','Full-cohort re-evaluation')
+    panel(b,'B','Expanded-cohort re-evaluation')
     fig.tight_layout()
     save(fig,'hpo.pdf')
     return dict(fanova_importance={k:dict(mean=float(m),study_sd=float(s))
                                   for k,m,s in zip(keys,means,sd)},
+                fanova_error_bar=f'study_sd, the spread across the {len(STUDY)} '
+                                 f'studies; no target-clustered interval exists '
+                                 f'for an fANOVA importance',
                 # panel B: the ten replayed configurations as drawn, each on its
                 # two stage axes, and the reference line
                 replay=dict(
                     reference_arm='cell_1000', reference_macro_auroc=ref,
                     n_screening_targets=nsc, n_screening_seeds=1,
-                    n_validation_targets=rows[0]['n_targets_evaluated'],
-                    n_validation_seeds=len(SEEDS),
+                    n_reevaluation_targets=rows[0]['n_targets_evaluated'],
+                    n_reevaluation_seeds=len(SEEDS),
                     identity_line=False,
+                    shared_axis_limits=False, equal_aspect=False,
+                    error_bar='target_se on the re-evaluation axis; the search '
+                              'objective is a single-seed screening value and '
+                              'carries no interval, so none is drawn on that axis',
                     configurations=[dict(rank=r['rank'],
                                          search_objective=r['search_objective'],
-                                         validated_auroc=r['validated_auroc'],
+                                         reevaluated_auroc=r['reevaluated_auroc'],
+                                         target_se=r['target_se'],
                                          seed_sd=r['seed_sd'])
                                     for r in rows],
                     axes_note='the two axes are different stages (screening '
-                              'objective against full-cohort re-evaluation), so '
-                              'their difference is withheld in '
-                              'results/hpo_validate.json and no identity line is '
-                              'drawn'))
+                              'objective against expanded-cohort re-evaluation), '
+                              'so their difference is withheld in '
+                              'results/hpo_reevaluation.json. No identity line is '
+                              'drawn and none is implied: the axes do not share '
+                              'their limits and the panel is not square, so no '
+                              'diagonal reads as equality'))
 
 
 def calibration():
@@ -386,20 +446,29 @@ def calibration():
                 a.errorbar(v['mean_p'],v['obs'],yerr=v['seed_sd'],fmt='none',
                            color=color,capsize=2,lw=.7)
         stats[mode]=curve
-    a.set(xlim=(0,1),ylim=(0,1),xlabel='Mean predicted probability',ylabel='Observed positive rate')
+    a.set(xlim=(0,1),ylim=(0,1),
+          xlabel=f'Mean predicted probability ({len(SEEDS)} seeds; '
+                 f'± across-seed SD)',
+          ylabel='Observed positive rate')
     a.legend(fontsize=9,framealpha=.9)
     panel(a,'A','Reliability')
     cov=sorted(ps[SEEDS[0]]['coverage_raw'],key=float)
     values=np.array([[ps[s]['coverage_raw'][k]['error_rate'] for k in cov] for s in SEEDS])
     means,sd=values.mean(axis=0),values.std(axis=0,ddof=1)
     b.errorbar(list(map(float,cov)),means,yerr=sd,fmt='o-',color=BLUE,capsize=3)
-    b.set(xlabel='Coverage',ylabel='Error rate',xlim=(0,1.02),ylim=(0,1))
+    b.set(xlabel=f'Coverage ({len(SEEDS)} seeds; ± across-seed SD)',
+          ylabel='Error rate',xlim=(0,1.02),ylim=(0,1))
     panel(b,'B','Raw risk–coverage')
     fig.tight_layout()
     save(fig,'calibration.pdf')
     # both curves of panel A are the same fitted model's, as the artefact declares
     return dict(reliability=stats,coverage={k:dict(mean=float(m),seed_sd=float(e))
                                           for k,m,e in zip(cov,means,sd)},
+                error_bar='seed_sd, the spread of the per-seed values at that '
+                          'reliability bin or coverage level. A calibration bin '
+                          'and a coverage level are pooled over targets, so no '
+                          'target-clustered interval exists for either and the '
+                          'bars are labelled as the seed dispersion they are',
                 fitted_model=cal['fitted_model'])
 
 
@@ -422,13 +491,18 @@ def lofo():
                   fontsize=8)
     ax.set_xlim(0,max(1.12,float((means+sd).max())+.09))
     ax.set_xticks(np.arange(0,1.01,.2))
-    ax.set_xlabel(f'Within-family pooled AUROC ({len(SEEDS)} seeds, mean ± SD)')
+    ax.set_xlabel(f'Within-family pooled AUROC ({len(SEEDS)} seeds, '
+                  f'mean ± across-seed SD)')
     ax.grid(axis='x',ls=':',lw=.5,color=GREY,alpha=.5)
     ax.set_axisbelow(True)
     fig.tight_layout()
     save(fig,'lofo.pdf')
     return dict(families={f:dict(mean=float(m),seed_sd=float(s),targets=folds[f]['targets'])
                           for f,m,s in zip(families,means,sd)},
+                error_bar='seed_sd, the spread of the per-seed values of that '
+                          'family. A bar is one pooled fold, so there is no '
+                          'target axis within it to cluster over and the bars '
+                          'are labelled as the seed dispersion they are',
                 excluded_families=sorted(set(folds)-{'_meta'}-set(families)))
 
 

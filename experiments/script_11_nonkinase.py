@@ -1,7 +1,10 @@
 """Target-family subsets of the primary LOTO results."""
 import json
+import sys
 import numpy as np
+sys.path.insert(0, '.')
 from scipy.stats import wilcoxon
+from experiments.script_08_contrasts import _resolution
 from src.families import FAMILY_MAP, KINASE_TARGETS, BET_TARGETS
 from src.seeds import CANONICAL
 from src.engine import versions
@@ -38,7 +41,10 @@ def main():
         y = np.array([b[t] for t in ts])
         delta = y - x
         nz = int(np.count_nonzero(delta))
-        p = float(wilcoxon(delta).pvalue) if len(ts) >= 2 and nz else None
+        # the same explicit defaults as script_08.WILCOXON, which declares this
+        # test for every member of the multiplicity family
+        p = (float(wilcoxon(delta, method='auto', zero_method='wilcox').pvalue)
+             if len(ts) >= 2 and nz else None)
         conditions[name] = dict(
             n_targets=len(ts),
             n_targets_paired=len(ts),
@@ -47,6 +53,7 @@ def main():
             full_auroc=float(y.mean()),
             delta_full_vs_morgan=float(delta.mean()),
             wilcoxon_p=p,
+            wilcoxon_resolution=_resolution(delta),
             n_nonzero_pairs=nz,
             wilcoxon_p_undefined=None if p is not None else "Fewer than two targets or all differences zero"
         )

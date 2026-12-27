@@ -30,9 +30,16 @@ def main():
                 dedup=meta["smiles_dedup"]
             )
             train = set(smi[tr])
-            seen = np.fromiter((x in train for x in smi[te]), bool, int(te.sum()))
+            # the stored rows are read through their pb_index, not through the
+            # order of the arrays: the key is required to be this fold's rows as
+            # a set, and every value below is indexed through it, so a reordered
+            # artefact gives identical values and a wrong key is refused
+            idx = np.asarray(rec['pb_index'], int)
+            if not np.array_equal(np.sort(idx), np.flatnonzero(te)):
+                raise ValueError(f"Prediction row key differs: {sd}/{t}")
+            seen = np.fromiter((x in train for x in smi[idx]), bool, len(idx))
             y, q = np.asarray(rec['y']), np.asarray(rec['p'])
-            if not np.array_equal(y, c["y"][te]):
+            if not np.array_equal(y, c["y"][idx]):
                 raise ValueError(f"Prediction labels differ: {sd}/{t}")
             if q.shape != y.shape or not np.isfinite(q).all():
                 raise ValueError(f"Invalid predictions: {sd}/{t}")
