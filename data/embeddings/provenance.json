@@ -154,12 +154,49 @@
     "consequence": "the truncation is common-mode across every protein matrix here, since all of them use the same context, so on the truncated targets a comparison between protein encoders or across the ESM-2 scale ladder is a comparison of N-terminal-prefix representations; a per-target protein signal carried outside the retained prefix is absent from every one of them"
   },
   "prostt5_input": {
-    "prefix": null,
-    "prefix_declared_by_the_model_card": "<AA2fold>",
-    "effect": "prostt5_targets.npy was built without the <AA2fold> prefix the Rostlab/ProstT5 model card prepends to an amino-acid sequence ('if you want to embed AAs, you need to prepend \"<AA2fold>\"'), the token that tells the bilingual encoder which of its two alphabets it is reading, so the matrix is an unprefixed-input embedding and not the model card's; it is a searched level of the hyperparameter search and is read only where that search selects it",
-    "residue_separation": "satisfied: the residues are passed as one token per residue (is_split_into_words), which is what the card's whitespace join does",
-    "rare_residue_mapping": "not applied: the card maps [UZOB] to X; the deposited sequences carry P36969 (U)",
+    "protocol": "the model card's, as read from the card on 2026-12-27",
+    "prefix": "<AA2fold>",
+    "prefix_role": "prepended as a separate whitespace-delimited token, which is the token that tells the bilingual encoder which of its two alphabets it is reading (\"if you want to embed AAs, you need to prepend '<AA2fold>'\")",
+    "residue_separation": "one residue per whitespace-delimited token, the card's \" \".join(list(sequence))",
+    "rare_residue_mapping": "[UZOB] -> X, the card's re.sub(r\"[UZOB]\", \"X\", sequence)",
+    "special_tokens": "add_special_tokens=True, padding=\"longest\"; the pooling covers the residue positions alone, with the prefix token, the </s> terminator and the padding masked out, which is the card's last_hidden_state[i, 1:n+1] slice",
+    "pooling": "mean of the encoder's final hidden states over the residue positions, the card's emb.mean(dim=0)",
+    "precision": "float32 (the card's full precision, required on CPU)",
     "citation": "https://huggingface.co/Rostlab/ProstT5",
-    "builder": "experiments/script_02_build_embeddings.py encode_t5_protein"
+    "builder": "experiments/script_02_build_embeddings.py encode_t5_protein",
+    "rare_residue_scope": "the mapping rewrites a residue in 1 of 173 deposited sequences: P36969 (U)"
+  },
+  "molformer_input": {
+    "input_column": "source_smiles",
+    "pooling": "attention-masked mean of the final hidden states, the generic path of experiments/script_02_build_embeddings.py encode(), shared with the ChemBERTa matrix",
+    "pooling_declared_by_the_model_card": "pooler_output",
+    "deterministic_eval": false,
+    "deterministic_eval_declared_by_the_model_card": true,
+    "effect": "molformer_rows.npy was built through encode(), which loads the checkpoint without the deterministic_eval=True the card's example sets and pools the final hidden states by masked mean rather than reading pooler_output, so the matrix is neither the card's embedding nor its evaluation mode; it is a searched level of the hyperparameter search and is read only where that search selects it",
+    "canonicalisation": "the card reports training on SMILES canonicalised with RDKit and stripped of isomeric information; source_smiles is the upstream string, neither re-canonicalised nor stripped here, and the corpus smiles column (the canonical one the models train on) is not what this matrix was built from",
+    "training_token_limit": 202,
+    "context": 512,
+    "token_lengths": {
+      "n_unique_encoded": 2494,
+      "n_rows": 3181,
+      "counted": "the tokenizer's full sequence, <bos> and <eos> included, which is what the builder's max_length is compared against",
+      "n_unique_over_202": 3,
+      "n_unique_over_512": 0,
+      "max_tokens": 326,
+      "n_rows_over_202": 5,
+      "n_rows_over_512": 0,
+      "n_unique_over_202_tokens_alone": 1,
+      "max_tokens_alone": 324,
+      "measured": "experiments/script_02_build_embeddings.py build_molecule input, tokenised at the pinned revision on 2026-12-27"
+    },
+    "citation": "https://huggingface.co/ibm-research/MoLFormer-XL-both-10pct",
+    "builder": "experiments/script_02_build_embeddings.py encode"
+  },
+  "target_ids": {
+    "file": "target_ids.npy",
+    "dtype": "fixed-width unicode (numpy '<U13'), not an object array, so the file carries no pickle and every reader loads it with allow_pickle=False",
+    "n_ids": 173,
+    "order": "ascending by identifier, the sorted keys of target_sequences.json, which is the row order experiments/script_02_build_embeddings.py build_protein encodes in",
+    "role": "row key of every *_targets.npy matrix; a corpus row reads its protein vector through this index"
   }
 }

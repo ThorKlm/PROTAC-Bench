@@ -23,6 +23,7 @@ from src.cohort import load, masks
 from src.data_utils import load_admet_ai, admet_ai_columns
 from src.families import FAMILY_MAP
 from src.engine import versions
+from experiments.script_00_prepare_data import label_audit
 from experiments.script_22_admet_ai import ADMET_AI_VERSION, EXCLUDED, RETAINED
 
 CROSS_LAB = 'data/cross_lab_folds.json'
@@ -32,7 +33,7 @@ PROVENANCE_FILE = 'data/row_provenance.csv'
 # the (compound, target) pairs whose rows disagree on the label, and the primary
 # folds whose held-out set holds at least one of them. Declared as literals and
 # asserted in reproduce.preflight(), so a corpus, cohort or gate change fails by
-# name instead of silently moving the error floor of the affected folds.
+# name instead of silently moving the ceiling on the affected folds.
 N_LABEL_CONFLICTS = 25
 N_LABEL_CONFLICT_FOLDS = 8
 # the molecular-weight bound above which a molecule is outside the drug-like
@@ -161,7 +162,7 @@ def label_conflicts(c):
             f'{len(pairs)} contradictory-label pairs over {len(affected)} primary '
             f'folds, not the declared {N_LABEL_CONFLICTS} over '
             f'{N_LABEL_CONFLICT_FOLDS}: the corpus or the cohort changed, so the '
-            f'error floor of the affected folds changed with it. Re-measure and '
+            f'ceiling on the affected folds changed with it. Re-measure and '
             f'update N_LABEL_CONFLICTS and N_LABEL_CONFLICT_FOLDS.')
     return dict(
         definition='rows sharing a canonical SMILES and a target_uniprot but '
@@ -181,44 +182,122 @@ def label_conflicts(c):
                    'never separates two rows of such a pair inside their own '
                    'fold, and both rows are scored: whichever label a model '
                    'predicts, one of the two is wrong, so each affected fold '
-                   'carries an error floor that is not measurement variance',
-        options=[
-            dict(option='retain, as run',
-                 effect=f'every reported number stands; the {len(affected)} '
-                        f'affected folds carry '
-                        'the error floor above, and a variance decomposition that '
-                        'reads label disagreement as replicate noise books '
-                        'curation inconsistency as measurement physics',
-                 cost='none'),
-            dict(option='drop both rows of every conflicting pair',
-                 effect='the corpus loses the rows listed under pairs, so every '
-                        'training set, every scored set and every fitted model '
-                        'changes',
-                 cost='the corpus digest changes, which invalidates the frozen '
-                      'HPO studies through study_context and costs the full '
-                      'search again, plus a complete re-run of the suite'),
-            dict(option='drop the conflicting rows from the scored sets only',
-                 effect=f'training sets are unchanged, but every per-target AUROC '
-                        f'on the {len(affected)} affected folds is computed over '
-                        'different rows, '
-                        'so every reported value moves',
-                 cost='a complete re-run of the suite; the frozen studies survive '
-                      'only if the corpus file itself is unchanged, so the '
-                      'exclusion would have to be a declared evaluation rule '
-                      'rather than a corpus edit'),
-            dict(option='collapse each pair to one row under a declared tie-break',
-                 effect='a labelling decision this release cannot warrant: the '
-                        'retained endpoint strings are identical on all '
-                        f'{sum(p["endpoints_identical"] is True for p in pairs)} '
-                        f'of the {len(pairs)} pairs that carry any, and the other '
-                        f'{sum(not p["endpoints_retained"] for p in pairs)} carry '
-                        'none, so no endpoint distinguishes the two rows of any '
-                        'pair and any rule is arbitrary',
-                 cost='as above, plus a curation claim the deposit cannot '
-                      'support')],
-        decision='open: the choice changes every fit and is the maintainer\'s, '
-                 'not this script\'s',
+                   'carries a ceiling that is not measurement variance',
+        decision='taken: the inherited labels stand, the conflicts are recorded '
+                 'and the bound below is reported. The labels are upstream '
+                 f'curation taken unmodified, and overriding the '
+                 f'{int(sum(p["n_rows"] for p in pairs))} rows on our own '
+                 'judgement would reintroduce the curation discretion the corpus '
+                 'replacement removed; no endpoint could warrant such an override '
+                 'in any case, since the retained endpoint strings are identical '
+                 f'on all {sum(p["endpoints_identical"] is True for p in pairs)} '
+                 f'of the {len(pairs)} pairs that carry any and the other '
+                 f'{sum(not p["endpoints_retained"] for p in pairs)} carry none',
+        sensitivity=dict(
+            implemented=False,
+            statement=f'no arm of this suite excludes the conflicting rows: the '
+                      f'{len(pairs)} pairs over '
+                      f'{int(sum(p["n_rows"] for p in pairs))} rows are gated in '
+                      f'reproduce.preflight() and recorded here, and every arm '
+                      f'is fitted and scored on them. No sensitivity variant is '
+                      f'reported, so the bound below is what this release says '
+                      f'about their effect',
+            options=[
+                dict(option='retain and report the bound',
+                     taken=True,
+                     cost='none: the arms as they stand'),
+                dict(option='a sensitivity variant of the reference arm, fitted '
+                             'and scored on the corpus less the conflicting rows, '
+                             'reported beside the primary value',
+                     taken=False,
+                     cost='roughly one additional reference-arm pass over the 52 '
+                          'primary folds at the ten canonical seeds, plus its '
+                          'artefact, its contrast and its document block',
+                     effect='quantifies the floor on the affected folds; leaves '
+                            'the primary arms unchanged'),
+                dict(option='exclude the conflicting rows from the corpus',
+                     taken=False,
+                     cost='every fold, cohort count and fitted value in the '
+                          'release changes, and the frozen hyperparameter '
+                          'studies are invalidated with them',
+                     effect='removes the floor and the record of the '
+                            'disagreement from the released corpus'),
+                dict(option='exclude them from the held-out sets alone, training '
+                             'on them',
+                     taken=False,
+                     cost='the same re-fit as the option above on every arm, and '
+                          'a held-out set that is no longer every row of the '
+                          'target',
+                     effect='removes the floor from the measured values while '
+                            'leaving the disagreement in the training rows')]),
+        bound=dict(
+            n_pairs=len(pairs),
+            n_rows=int(sum(p['n_rows'] for p in pairs)),
+            n_pairs_in_a_primary_fold=len(inside),
+            n_affected_primary_folds=len(affected),
+            n_unaffected_primary_folds=len(c['cohort']) - len(affected),
+            n_affected_held_out_rows=int(sum(d['n_test_rows_affected']
+                                             for d in affected.values())),
+            held_out_rows_per_fold={
+                t: [affected[t]['n_test_rows_affected'], affected[t]['n_test_rows']]
+                for t in sorted(affected)},
+            held_out_rows_per_fold_key='target: [affected held-out rows, held-out '
+                                       'rows of that fold]',
+            ceiling='the two rows of a conflicting pair agree in every corpus '
+            'column but the label and in every ADMET-AI row, so every '
+            'model here scores them identically and exactly one of them '
+            'is scored against a label it cannot match: a tied pair with '
+            'opposite labels contributes exactly one half, so the value '
+            'attainable on an affected fold is below its maximum. This is '
+            'a ceiling on the value measured under these labels, not a '
+            'one-sided bound on the value correct labels would give: '
+            'correcting a label changes which positive-negative pairs '
+            'exist, so a corrected value can be lower as well as higher'),
         sources=[ENDPOINTS_FILE, PROVENANCE_FILE])
+
+
+def duplication(df):
+    """The corpus's two duplicate counts, each with the denominator it is taken
+    over, because they count different things and have been quoted apart: rows
+    repeating another row in every column, and (compound, target) pairs carrying
+    more than one row whatever those rows hold."""
+    rows = defaultdict(int)
+    # compared as the file's text: an empty dc50_nm field reads as a distinct
+    # NaN object per cell, which would make every row unique
+    for r in df.astype(str).itertuples(index=False):
+        rows[tuple(r)] += 1
+    pairs = defaultdict(int)
+    for smi, tg in zip(df.smiles, df.target_uniprot):
+        pairs[(smi, tg)] += 1
+    return dict(
+        n_rows=int(len(df)),
+        identical_rows=dict(
+            definition='rows equal in every column of data/protac_bench.csv',
+            n_groups=sum(1 for v in rows.values() if v > 1),
+            n_rows_in_a_group=sum(v for v in rows.values() if v > 1),
+            n_repeat_rows=sum(v - 1 for v in rows.values() if v > 1),
+            n_distinct_rows=len(rows)),
+        compound_target_pairs=dict(
+            definition='rows sharing a canonical SMILES and a target_uniprot, '
+                       'whatever their remaining columns hold',
+            n_pairs=len(pairs),
+            n_repeated_pairs=sum(1 for v in pairs.values() if v > 1),
+            n_rows_in_a_repeated_pair=sum(v for v in pairs.values() if v > 1)),
+        relation='a repeated pair need not be an identical row: the pairs '
+                 'include those whose rows disagree on the label, counted under '
+                 'label_conflicts. No row is dropped on either count; the '
+                 'training-row deduplication of src/cohort.py is relative to a '
+                 "fold's held-out set and is not applied to the released file")
+
+
+def label_audit_block(c):
+    """The two label conventions against the inherited labels, measured over the
+    released endpoint strings by the audit of experiments/script_00_prepare_data.py
+    so the artefact and the manifest field cannot diverge."""
+    import pandas as pd
+    ep = pd.read_csv(ENDPOINTS_FILE).set_index('pb_index').reindex(range(len(c['df'])))
+    return label_audit(ep.dc50_nm_raw.tolist(), ep.dmax_pct_raw.tolist(),
+                       [int(v) for v in c['y']])
 
 
 def main():
@@ -290,7 +369,9 @@ def main():
                                   composition={k: fam[k] for k in sorted(fam)}),
                multi_publication=multi,
                skeleton_sharing=skeleton_sharing,
+               duplication=duplication(df),
                label_conflicts=label_conflicts(c),
+               label_audit=label_audit_block(c),
                admet_ai=admet_ai_block(mw),
                n_targets_evaluable_loto=len(c['eligible']),
                _meta=dict(**versions()))

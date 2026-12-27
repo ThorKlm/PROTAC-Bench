@@ -15,7 +15,10 @@ clearance (worst -115.157 uL/min/10^6 cells), and clipping an impossible value
 into range is not acceptable: it would silently change what the factor measures.
 The exclusion is declared in the ENDPOINTS table below rather than left as an
 absence, and the plausibility check still runs over the six retained endpoints,
-so a rebuild on different predictions still raises.
+so a rebuild on different predictions still raises. The exclusion itself is
+re-measured on both build paths, scored here and read from a saved prediction
+table alike, and raises rather than reports where the source column is absent or
+the measurement has moved.
 
 Not a runtime dependency of reproduce.py. admet-ai pulls Chemprop, whose torch
 constraint conflicts with the frozen torch==2.15.0+cu132, so this runs in a
@@ -58,6 +61,11 @@ ADMET_AI_VERSION = '2.0.1'
 # measurement that excluded it. An excluded endpoint is neither written nor
 # checked; it is kept in this table so the exclusion is a declared decision with
 # its evidence attached rather than a silent absence.
+# The measurement that excluded the hepatocyte-clearance endpoint, as numbers
+# and not only as prose: the reason string below is built from them, and
+# check_exclusion re-measures them wherever the source column is still present.
+EXCL_ROWS, EXCL_N, EXCL_WORST = 3181, 904, -115.157
+
 ENDPOINTS = {
     'caco2_wang': ('Caco2_Wang', 'regression',
                    'log10 apparent permeability, log10(cm/s)', (None, None), None),
@@ -76,8 +84,9 @@ ENDPOINTS = {
                                 (0.0, None),
                                 'excluded globally from the block: ADMET-AI '
                                 f'{ADMET_AI_VERSION} returns a negative hepatocyte clearance '
-                                'for 904 of the 3,181 corpus molecules (28.4%), worst '
-                                '-115.157 uL/min/10^6 cells, which is physically impossible; '
+                                f'for {EXCL_N} of the {EXCL_ROWS:,} corpus molecules '
+                                f'({100 * EXCL_N / EXCL_ROWS:.1f}%), worst '
+                                f'{EXCL_WORST} uL/min/10^6 cells, which is physically impossible; '
                                 'clipping into range is not acceptable, so the endpoint is '
                                 'dropped for every row rather than per compound'),
 }
@@ -109,19 +118,56 @@ def check_plausible(df):
                     f'worst {worst:.6g})')
 
 
-def score(smiles):
-    """The six retained project columns for a list of SMILES, in input order."""
+def check_exclusion(preds):
+    """Re-measure the exclusion wherever the supplied predictions still carry
+    the excluded endpoint's source column: the row count, how many values fall
+    below the endpoint's physical floor and the worst of them, against the
+    declared measurement. The declaration is then a checked number and not a
+    claim about a file nobody reads again."""
+    for column, (source, _, unit, (low, _), reason) in ENDPOINTS.items():
+        if reason is None:
+            continue
+        if source not in preds.columns:
+            raise ValueError(
+                f'{column}: these predictions carry no {source} column, so the '
+                f'exclusion cannot be re-measured. The exclusion is what keeps '
+                f'the endpoint out of the block for every row, and it is not '
+                f'taken on trust: supply predictions carrying {source} or '
+                f're-state EXCL_ROWS, EXCL_N and EXCL_WORST against the source '
+                f'that is available.')
+        values = preds[source].to_numpy(dtype=np.float64)
+        got = (len(values), int((values < low).sum()), round(float(values.min()), 3))
+        want = (EXCL_ROWS, EXCL_N, EXCL_WORST)
+        if got != want:
+            raise ValueError(
+                f'{column}: these predictions give {got} as (rows, values below '
+                f'{low} {unit}, worst), not the declared {want}; the exclusion '
+                f'rests on a different measurement, so EXCL_ROWS, EXCL_N and '
+                f'EXCL_WORST must be re-stated before the block is rebuilt')
+        print('re-measured exclusion:', column, got)
+
+
+def predict(smiles):
+    """Every ADMET-AI column for a list of SMILES, in input order.
+
+    The whole prediction frame is returned, the excluded endpoint's source
+    column included, so check_exclusion re-measures the exclusion on this path
+    as it does on the saved-prediction path."""
     from admet_ai import ADMETModel
     model = ADMETModel()
     preds = model.predict(smiles=list(smiles))
     if len(preds) != len(smiles):
         raise ValueError(f'ADMET-AI returned {len(preds)} rows for '
                          f'{len(smiles)} molecules')
-    out = pd.DataFrame(
+    return preds
+
+
+def retained_block(preds, n):
+    """The six retained project columns from a prediction frame, in its order."""
+    return pd.DataFrame(
         {column: preds[source].to_numpy(dtype=np.float32)
          for column, (source, _, _, _, _) in RETAINED.items()},
-        index=range(len(smiles)))
-    return out
+        index=range(n))
 
 
 def main():
@@ -141,11 +187,11 @@ def main():
         preds = pd.read_csv(a.predictions)
         if len(preds) != len(smiles) or list(preds[SMILES_COLUMN]) != smiles:
             raise ValueError(f'{a.predictions} is not row-aligned to {CORPUS}')
-        df = pd.DataFrame(
-            {column: preds[source].to_numpy(dtype=np.float32)
-             for column, (source, _, _, _, _) in RETAINED.items()})
     else:
-        df = score(smiles)
+        preds = predict(smiles)
+    # both paths re-measure the exclusion before the block is built
+    check_exclusion(preds)
+    df = retained_block(preds, len(smiles))
 
     if df.shape != (len(smiles), len(RETAINED)):
         raise ValueError(f'built {df.shape}, expected '

@@ -25,6 +25,7 @@ PUB_CSV = DATA_DIR / "protac_bench.csv"
 PROV_CSV = DATA_DIR / "row_provenance.csv"
 
 sys.path.insert(0, str(REPO_ROOT))
+from src.cohort import GATES, load as load_cohort  # noqa: E402
 from src.data_utils import get_eligible_targets  # noqa: E402
 from src.families import FAMILY_MAP  # noqa: E402
 
@@ -111,6 +112,8 @@ def build_lofo_folds(pub: pd.DataFrame) -> dict:
 
 def build_cross_lab_folds(pub: pd.DataFrame, master: pd.DataFrame) -> dict:
     has_doi = master["doi"].notna()
+    # the arm's population is the primary cohort, the one every other arm scores
+    cohort = load_cohort()["cohort"]
 
     eligible_targets = []
     for uid, sub in master[has_doi].groupby("target_uniprot"):
@@ -121,7 +124,14 @@ def build_cross_lab_folds(pub: pd.DataFrame, master: pd.DataFrame) -> dict:
         rate = float(sub["label"].mean())
         if n < MIN_ENTRIES_PER_TARGET or npapers < MIN_PAPERS_PER_TARGET:
             continue
-        if rate <= 0.0 or rate >= 1.0:
+        gated = ("/" not in uid and n >= GATES["min_n"]
+                 and GATES["min_rate"] <= rate <= GATES["max_rate"])
+        if gated != (uid in cohort):
+            raise ValueError(
+                f"{uid}: primary-cohort membership is {uid in cohort} but its "
+                f"{n} DOI-carrying rows at activity rate {rate:.4f} "
+                f"{'pass' if gated else 'fail'} the primary gate {GATES}")
+        if uid not in cohort:
             continue
         eligible_targets.append(uid)
     eligible_targets.sort()
@@ -134,6 +144,14 @@ def build_cross_lab_folds(pub: pd.DataFrame, master: pd.DataFrame) -> dict:
                 "min_papers_per_target": MIN_PAPERS_PER_TARGET,
                 "min_entries_per_paper": MIN_ENTRIES_PER_PAPER,
                 "both_classes_required_in_holdout_paper": True,
+                "primary_cohort_member_required": True,
+                "primary_cohort": {
+                    "source": "src.cohort.load()['cohort'], the folds of "
+                              "data/loto_primary_folds.json",
+                    "n_targets": len(cohort),
+                    **GATES,
+                    "single_accession": True,
+                },
             },
             "metadata_source": "per-publication DOI assignment; test_indices index data/protac_bench.csv directly",
             "n_targets": len(eligible_targets),

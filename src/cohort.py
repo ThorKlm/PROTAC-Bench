@@ -13,6 +13,11 @@ import pandas as pd
 DEFINITION = dict(cohort='loto_single_accession', min_n=10, min_rate=0.1,
                   max_rate=0.9, constituent_excluded=True, smiles_dedup=True)
 
+# the eligibility gates of DEFINITION on their own, as load(gates=...) and
+# get_eligible_targets take them: imported wherever a runner needs the declared
+# gates, so no script retypes them
+GATES = {k: DEFINITION[k] for k in ('min_n', 'min_rate', 'max_rate')}
+
 CONSTITUENT_EFFECT = ('the accession rule removes a training row only when its target '
                       'shares an accession with a held-out target without being that '
                       'target. With composite_targets empty it is the identity on every '
@@ -21,6 +26,13 @@ CONSTITUENT_EFFECT = ('the accession rule removes a training row only when its t
                       'removes rows on a fold whose held-out set spans several targets, '
                       'which here is the three E3-ligase folds, CRBN, VHL and a '
                       'residual Other group, where the arm sets constituent=False')
+
+# The measurement behind CONSTITUENT_EFFECT, per E3-defined fold: the training
+# rows the accession rule leaves, and the rows left without it, at the suite's
+# deduplication setting. reproduce.preflight() re-measures and compares these, so
+# the effect is a checked number rather than prose alone.
+CONSTITUENT_EFFECT_E3_ROWS = dict(CRBN=(272, 1241), Other=(1961, 2974),
+                                  VHL=(558, 2037))
 
 def load(data='data/protac_bench.csv', folds='data/loto_folds.json', gates=None):
     df = pd.read_csv(data)
@@ -81,13 +93,33 @@ def usable(t, c, **kw):
     return usable_mask(c['tg'] == t, c, **kw)
 
 def folds_from_file(c, path, key='test_indices'):
-    """Folds from a released fold file whose entries list row indices."""
+    """Folds from a released fold file whose entries list row indices.
+
+    A negative index selects from the end of the corpus under NumPy and would
+    hold out a row the file does not name, a repeated index is a held-out set
+    that is not what it lists, and an index beyond the corpus is a fold file
+    written against another corpus. All three are refused by name."""
     d = json.load(open(path))
+    n = len(c['tg'])
     out = []
     for nm, v in d.items():
         if nm == '_meta': continue
-        te = np.zeros(len(c['tg']), bool)
-        te[np.asarray(v[key] if isinstance(v, dict) else v, int)] = True
+        idx = np.asarray(v[key] if isinstance(v, dict) else v, int)
+        if (idx < 0).any():
+            raise ValueError(f'{path}: fold {nm} holds negative row indices '
+                             f'{sorted(set(idx[idx < 0].tolist()))}')
+        if (idx >= n).any():
+            raise ValueError(f'{path}: fold {nm} holds row indices at or beyond '
+                             f'the {n} corpus rows: '
+                             f'{sorted(set(idx[idx >= n].tolist()))}')
+        if len(set(idx.tolist())) != len(idx):
+            seen, repeated = set(), set()
+            for i in idx.tolist():
+                (repeated if i in seen else seen).add(i)
+            raise ValueError(f'{path}: fold {nm} holds duplicate row indices '
+                             f'{sorted(repeated)}')
+        te = np.zeros(n, bool)
+        te[idx] = True
         out.append((nm, te))
     return out
 

@@ -317,6 +317,17 @@
       "count": 2
     }
   ],
+  "row_endpoints": {
+    "file": "row_endpoints.csv",
+    "n_rows_covered": 1913,
+    "n_corpus_rows": 3181,
+    "coverage": 0.6014,
+    "n_dc50_strings": 1552,
+    "n_dmax_strings": 1176,
+    "n_both": 815,
+    "scope": "one row per corpus row carrying at least one raw string, keyed by pb_index; the remaining rows of the corpus carry neither and are absent from the file, so the endpoints are a partial record and not a column of the corpus",
+    "provenance": "recovered from the curation record, not re-extracted from the literature"
+  },
   "row_endpoints_line_endings": "normalised from CRLF to LF; the csv fields are identical and the pre-normalisation sha256 is legacy_hashes['row_endpoints.csv']",
   "raw_csv_sha256": "3d9de37d36d6986b181fb1bdcd416809311325fabc636c839c3d6b979ebc6b6a",
   "flat_sha256": "6231805de7b28b1b850a84bd5d9bd4448cd4451d5280070a9112b47c12226ec7",
@@ -332,6 +343,89 @@
         "n_rows": 5,
         "handling": "the upstream two-DOI string is carried verbatim and treated as a single holdout identity; cross-publication training excludes every shared constituent DOI. No year table key matches it, so those rows carry no pub_year"
       }
+    }
+  },
+  "cross_publication_eligibility": {
+    "file": "cross_lab_folds.json",
+    "scope": "the eligibility gate the cross-publication arm is built under and the decision that set it. Measured from data/protac_bench.csv, data/row_provenance.csv and the fold file; re-measured in reproduce.preflight() and reproduce.verify_inputs(), which raise on any change.",
+    "cross_publication_gate": {
+      "min_entries_per_target": 20,
+      "min_papers_per_target": 3,
+      "min_entries_per_paper": 5,
+      "both_classes_required_in_holdout_paper": true,
+      "primary_cohort_member_required": true,
+      "source": "MIN_ENTRIES_PER_TARGET, MIN_PAPERS_PER_TARGET, MIN_ENTRIES_PER_PAPER and the membership test of build_cross_lab_folds in experiments/script_01_build_folds.py; recorded in the fold file under _meta.eligibility"
+    },
+    "primary_gate": {
+      "min_n": 10,
+      "min_rate": 0.1,
+      "max_rate": 0.9,
+      "bounds": "inclusive",
+      "source": "src.cohort.GATES",
+      "single_accession": true
+    },
+    "n_cross_publication_targets": 30,
+    "n_qualifying_paper_holdouts": 84,
+    "n_primary_cohort_targets": 52,
+    "membership_and_primary_gate": "identical on this corpus: of the 35 targets passing the entry and paper minima, the 30 primary-cohort members are exactly the 30 that pass the primary gate; build_cross_lab_folds requires membership and raises if the two ever differ",
+    "decision": {
+      "taken": "the cross-publication arm is restricted to members of the primary cohort, the evaluation population of every other arm",
+      "date": "2026-12-27",
+      "superseded_gate": "any activity rate strictly inside (0, 1), with no reference to the primary cohort",
+      "before": {
+        "n_targets": 35,
+        "n_qualifying_paper_holdouts": 89,
+        "cross_lab_folds_sha256": "59be36fd662acefa1784e035ff530d74d4927ec490ce12546bed451303732783"
+      },
+      "after": {
+        "n_targets": 30,
+        "n_qualifying_paper_holdouts": 84,
+        "cross_lab_folds_sha256": "da368d7bdd2224d3d906412b84a634783cb91e07470df03b39bb6e1555654c24"
+      },
+      "retained_targets": "the 30 retained entries, index lists included, are byte-identical to the superseded file",
+      "removed_targets": {
+        "P01116": {
+          "n_rows": 59,
+          "n_active": 3,
+          "activity_rate": 0.0508,
+          "n_papers_total": 7,
+          "n_qualifying_papers": 1,
+          "in_primary_cohort": false
+        },
+        "P49841": {
+          "n_rows": 23,
+          "n_active": 2,
+          "activity_rate": 0.087,
+          "n_papers_total": 3,
+          "n_qualifying_papers": 1,
+          "in_primary_cohort": false
+        },
+        "P61964": {
+          "n_rows": 24,
+          "n_active": 2,
+          "activity_rate": 0.0833,
+          "n_papers_total": 3,
+          "n_qualifying_papers": 1,
+          "in_primary_cohort": false
+        },
+        "Q05397": {
+          "n_rows": 70,
+          "n_active": 68,
+          "activity_rate": 0.9714,
+          "n_papers_total": 8,
+          "n_qualifying_papers": 1,
+          "in_primary_cohort": false
+        },
+        "Q9NWZ3": {
+          "n_rows": 32,
+          "n_active": 1,
+          "activity_rate": 0.0312,
+          "n_papers_total": 4,
+          "n_qualifying_papers": 1,
+          "in_primary_cohort": false
+        }
+      },
+      "removed_targets_reported": "nowhere: no arm, contrast or sensitivity analysis is computed over them"
     }
   },
   "tpddb_main_sha256": "04d81f038ae976125cfae443f8f81f27e915d98d69446c4b2f70e3d5ce446f09",
@@ -444,7 +538,8 @@
   "primary_labels": {
     "source": "inherited verbatim from upstream curation; dc50_nm and dmax_pct are empty for every released row",
     "recovered_rule": "a positive label requires every clause carrying a measurement to pass, at DC50 below 100 nM and Dmax at or above 80%",
-    "recovery": "fitted, not documented: the best of 120 conventions tried, three of which fall within 0.01 of it at a spread of 0.0528, so the thresholds are a selected maximum",
+    "recovery": "fitted, not taken from the deposit: the best of 120 conventions tried, three of which fall within 0.01 of it at a spread of 0.0528, so the thresholds are a selected maximum",
+    "documented_upstream_rule": "the PROTAC-8K deposit (zenodo.org/records/14715718, read 2026-12-27) states 'A PROTAC is considered to have low degradation activity if DC50 is greater than or equal to 100 nM and Dmax is below 80%', otherwise high degradation activity. That rule is documented and it does not reproduce the inherited labels: v2_label_audit measures it over this corpus's retained endpoint strings against the rule implemented here",
     "audited_rows": 1656,
     "agreeing_rows": 1626,
     "contradicting_rows": 30,
@@ -458,6 +553,191 @@
     "strict_conjunction": "refuted by the DC50-only subset, where 363 of 750 rows fall below 100 nM and 354 carry a positive label",
     "audit_scope": "the audited strings are the curation record's, which covers the superseded 10,748-row release; data/row_endpoints.csv retains the strings for 1,913 of this corpus's 3,181 rows, and the audit's per-subset counts are not recomputable from the released subset alone",
     "consequence": "the measurement rule is itself fitted, so a result measured through these labels cannot exclude the rule as its cause"
+  },
+  "v2_label_audit": {
+    "scope": "data/row_endpoints.csv, the retained raw endpoint strings of this corpus, against the inherited labels of data/protac_bench.csv",
+    "n_rows": 1913,
+    "n_corpus_rows": 3181,
+    "n_with_dc50": 1552,
+    "n_with_dmax": 1176,
+    "n_with_both": 815,
+    "n_with_one": 1098,
+    "n_corpus_rows_without_a_string": 1268,
+    "conventions": {
+      "upstream": "the rule the PROTAC-8K deposit documents (zenodo.org/records/14715718, read 2026-12-27): 'A PROTAC is considered to have low degradation activity if DC50 is greater than or equal to 100 nM and Dmax is below 80%', otherwise high degradation activity, so positive iff DC50 is below 100 nM or Dmax is at or above 80%",
+      "upstream_permissive": "the deposit's rule read so that an absent or undecided clause does not block the low-degradation conjunction, which decides every row carrying a string",
+      "repository": "the rule this repository implements: positive iff every clause carrying a measurement passes, at DC50 below 100 nM and Dmax at or above 80%"
+    },
+    "agreement": {
+      "upstream": {
+        "agreeing": 859,
+        "determinate": 1071,
+        "agreement": 0.8021
+      },
+      "upstream_permissive": {
+        "agreeing": 1632,
+        "determinate": 1913,
+        "agreement": 0.8531
+      },
+      "repository": {
+        "agreeing": 1509,
+        "determinate": 1537,
+        "agreement": 0.9818
+      }
+    },
+    "agreement_by_subset": {
+      "population": "within a subset, each convention's agreeing count and its determinate denominator are measured over that convention's determinate rows of the subset alone, the same population rule as agreement; n_rows is the subset's size and is not a denominator. The three subsets partition the audited rows, so per convention their agreeing and determinate counts sum to that convention's counts in agreement",
+      "both": {
+        "n_rows": 815,
+        "upstream": {
+          "agreeing": 545,
+          "determinate": 746,
+          "agreement": 0.7306
+        },
+        "upstream_permissive": {
+          "agreeing": 592,
+          "determinate": 815,
+          "agreement": 0.7264
+        },
+        "repository": {
+          "agreeing": 742,
+          "determinate": 755,
+          "agreement": 0.9828
+        }
+      },
+      "dc50_only": {
+        "n_rows": 737,
+        "upstream": {
+          "agreeing": 311,
+          "determinate": 322,
+          "agreement": 0.9658
+        },
+        "upstream_permissive": {
+          "agreeing": 683,
+          "determinate": 737,
+          "agreement": 0.9267
+        },
+        "repository": {
+          "agreeing": 666,
+          "determinate": 680,
+          "agreement": 0.9794
+        }
+      },
+      "dmax_only": {
+        "n_rows": 361,
+        "upstream": {
+          "agreeing": 3,
+          "determinate": 3,
+          "agreement": 1.0
+        },
+        "upstream_permissive": {
+          "agreeing": 357,
+          "determinate": 361,
+          "agreement": 0.9889
+        },
+        "repository": {
+          "agreeing": 101,
+          "determinate": 102,
+          "agreement": 0.9902
+        }
+      }
+    },
+    "threshold_sensitivity": {
+      "dc50_50nM": {
+        "upstream": {
+          "agreeing": 819,
+          "determinate": 1003,
+          "agreement": 0.8166
+        },
+        "upstream_permissive": {
+          "agreeing": 1607,
+          "determinate": 1913,
+          "agreement": 0.84
+        },
+        "repository": {
+          "agreeing": 1437,
+          "determinate": 1560,
+          "agreement": 0.9212
+        }
+      },
+      "dc50_100nM": {
+        "upstream": {
+          "agreeing": 859,
+          "determinate": 1071,
+          "agreement": 0.8021
+        },
+        "upstream_permissive": {
+          "agreeing": 1632,
+          "determinate": 1913,
+          "agreement": 0.8531
+        },
+        "repository": {
+          "agreeing": 1509,
+          "determinate": 1537,
+          "agreement": 0.9818
+        }
+      },
+      "dc50_1000nM": {
+        "upstream": {
+          "agreeing": 794,
+          "determinate": 1235,
+          "agreement": 0.6429
+        },
+        "upstream_permissive": {
+          "agreeing": 1444,
+          "determinate": 1913,
+          "agreement": 0.7548
+        },
+        "repository": {
+          "agreeing": 1286,
+          "determinate": 1534,
+          "agreement": 0.8383
+        }
+      }
+    },
+    "determinacy": "a row counts under a convention only where that convention's verdict is determinate; an inequality that leaves the clause undecided, a cell whose measurements disagree and a missing endpoint leave the row out of that convention's denominator and out of no other",
+    "rejected": {
+      "n_cells": 308,
+      "by_reason": {
+        "dc50: not determined": {
+          "n": 8,
+          "examples": [
+            "N.D."
+          ]
+        },
+        "dc50: outside the parser's grammar": {
+          "n": 3,
+          "examples": [
+            "(n/a)/590",
+            "1487/(n/a)",
+            "1~3"
+          ]
+        },
+        "dc50: spreadsheet date corruption": {
+          "n": 21,
+          "examples": [
+            "1-Apr",
+            "1-Feb",
+            "18-Oct"
+          ]
+        },
+        "dmax: not determined": {
+          "n": 273,
+          "examples": [
+            "46/N.D.",
+            "67/N.D.",
+            "88/N.D."
+          ]
+        },
+        "dmax: outside the parser's grammar": {
+          "n": 3,
+          "examples": [
+            "18/6/2000 0:00"
+          ]
+        }
+      },
+      "treatment": "a rejected cell is recorded here and its endpoint is absent from every verdict; nothing is coerced to a number and no row is dropped from the row counts"
+    }
   },
   "label_conflicts": {
     "definition": "rows sharing a canonical SMILES and a target_uniprot but carrying different binary labels",
@@ -744,7 +1024,148 @@
         ]
       }
     ],
-    "resolution": "none: the rows are retained and scored as they stand. results/corpus.json records which primary folds hold them, how many test rows of each fold they are, and the options for resolving them with their costs; reproduce.py asserts the count before any model is fitted"
+    "resolution": "none: the rows are retained and scored as they stand",
+    "decision": "taken: the inherited labels stand, the conflicts are recorded and the bound is reported. The labels are upstream curation taken unmodified, and overriding these rows on our own judgement would reintroduce the curation discretion the corpus replacement removed. results/corpus.json records which primary folds hold them, how many held-out rows of each fold they are, and the bound under label_conflicts.bound; reproduce.py asserts the count before any model is fitted"
+  },
+  "licences": {
+    "verified": "2026-12-27, from each source's own page",
+    "scope": "the terms of every deposited file and of every model checkpoint the matrices were built with. The code is MIT (LICENSE); no blanket redistribution licence is asserted over the third-party data, and the chain through PROTAC-DB 3.0 is recorded as unresolved",
+    "sources": {
+      "protac_db": {
+        "name": "PROTAC-DB 3.0",
+        "url": "https://cadd.zju.edu.cn/protacdb/downloads",
+        "terms": "bespoke download agreement, no open licence. Clause 2.4: 'you may not, in any way, re-distribute, disseminate, lend, or transfer the raw data obtained from the PROTAC-DB platform to third parties', and derivative data 'are limited to internal use only by yourself and members of your organization at the same site' without written authorisation from Tingjun Hou's Group of Zhejiang University"
+      },
+      "protac8k": {
+        "name": "DegradeMaster PROTAC-8K",
+        "url": "https://zenodo.org/records/14715718",
+        "terms": "CC BY 4.0 as deposited; the record states the data was collected from PROTAC-DB 3.0, so the deposit grants rights over derivative data its own upstream restricts"
+      },
+      "tpddb": {
+        "name": "TPDdb",
+        "url": "https://tpddb.idrblab.net/download",
+        "terms": "no licence or redistribution terms stated on the download, about, manual or index pages"
+      },
+      "uniprot": {
+        "name": "UniProtKB",
+        "url": "https://www.uniprot.org/help/license",
+        "terms": "CC BY 4.0"
+      },
+      "admet_ai": {
+        "name": "ADMET-AI 2.0.1",
+        "url": "https://github.com/swansonk14/admet_ai",
+        "terms": "MIT for the software; its training data are Therapeutics Data Commons datasets, licensed per dataset (CC BY 4.0, or recorded there as unspecified and asserted CC BY 4.0). None of the six retained endpoints is the one CC BY-NC-SA dataset on those pages"
+      },
+      "this_repository": {
+        "name": "PROTAC-Bench",
+        "url": "https://github.com/ThorKlm/PROTAC-Bench",
+        "terms": "MIT (LICENSE), which covers the code and the records this repository computes, not the third-party data they describe"
+      }
+    },
+    "classes": {
+      "corpus": {
+        "content": "labels, SMILES, targets and row keys inherited from PROTAC-8K, or an index over them",
+        "derives_from": [
+          "protac8k",
+          "protac_db"
+        ],
+        "redistribution": "unresolved: redistribution of this file would redistribute derivative PROTAC-DB data, which clause 2.4 forbids without written authorisation, while the PROTAC-8K deposit it was taken from asserts CC BY 4.0. No resolution is claimed and no redistribution licence is granted here"
+      },
+      "molecule_embedding": {
+        "content": "a frozen matrix of molecule vectors computed from the corpus SMILES with a pinned checkpoint",
+        "derives_from": [
+          "protac8k",
+          "protac_db"
+        ],
+        "redistribution": "unresolved: redistribution of this file would redistribute derivative PROTAC-DB data, which clause 2.4 forbids without written authorisation, while the PROTAC-8K deposit it was taken from asserts CC BY 4.0. No resolution is claimed and no redistribution licence is granted here"
+      },
+      "protein_embedding": {
+        "content": "a frozen matrix of protein vectors computed from the deposited UniProtKB sequences with a pinned checkpoint",
+        "derives_from": [
+          "uniprot"
+        ],
+        "redistribution": "permitted with attribution under CC BY 4.0, the terms of the sequences it derives from; the checkpoints that produced it place no condition on their outputs"
+      },
+      "sequences": {
+        "content": "UniProtKB sequences for the corpus and search targets",
+        "derives_from": [
+          "uniprot"
+        ],
+        "redistribution": "permitted with attribution under CC BY 4.0"
+      },
+      "secondary": {
+        "content": "the supplementary quantitative cohort, derived from the two TPDdb tables",
+        "derives_from": [
+          "tpddb"
+        ],
+        "redistribution": "unresolved: TPDdb states no terms, so no permission can be read from its pages either way"
+      },
+      "admet": {
+        "content": "predicted ADMET properties of the corpus molecules",
+        "derives_from": [
+          "admet_ai",
+          "protac8k",
+          "protac_db"
+        ],
+        "redistribution": "unresolved: redistribution of this file would redistribute derivative PROTAC-DB data, which clause 2.4 forbids without written authorisation, while the PROTAC-8K deposit it was taken from asserts CC BY 4.0. No resolution is claimed and no redistribution licence is granted here"
+      },
+      "record": {
+        "content": "a record this repository computes about the inputs: digests, counts, provenance and row keys",
+        "derives_from": [
+          "this_repository"
+        ],
+        "redistribution": "permitted under MIT; it carries no upstream content beyond identifiers and counts"
+      }
+    },
+    "files": {
+      "admet_ai_2_0_1_predicted_properties.csv": "admet",
+      "embeddings/chemberta_rows.npy": "molecule_embedding",
+      "embeddings/esm2_150m_targets.npy": "protein_embedding",
+      "embeddings/esm2_35m_targets.npy": "protein_embedding",
+      "embeddings/esm2_3b_targets.npy": "protein_embedding",
+      "embeddings/esm2_650m_targets.npy": "protein_embedding",
+      "embeddings/esm2_8m_targets.npy": "protein_embedding",
+      "embeddings/molformer_rows.npy": "molecule_embedding",
+      "embeddings/prostt5_targets.npy": "protein_embedding",
+      "embeddings/provenance.json": "record",
+      "embeddings/target_ids.npy": "record",
+      "excluded_labelled_records.csv": "corpus",
+      "primary_row_ids.csv": "corpus",
+      "protac_bench.csv": "corpus",
+      "row_endpoints.csv": "corpus",
+      "row_provenance.csv": "corpus",
+      "target_sequences.json": "sequences",
+      "tpddb_dc50.csv": "secondary",
+      "loto_folds.json": "corpus",
+      "loto_primary_folds.json": "corpus",
+      "lofo_folds.json": "corpus",
+      "cross_lab_folds.json": "corpus",
+      "temporal_prospective_folds.json": "corpus"
+    },
+    "checkpoints": {
+      "terms": {
+        "DeepChem/ChemBERTa-100M-MLM": "mit",
+        "facebook/esm2_t33_650M_UR50D": "mit (the repository now resolves to biohub/esm2_t33_650M_UR50D)",
+        "facebook/esm2_t6_8M_UR50D": "mit",
+        "facebook/esm2_t12_35M_UR50D": "mit",
+        "facebook/esm2_t30_150M_UR50D": "mit",
+        "facebook/esm2_t36_3B_UR50D": "mit",
+        "Rostlab/ProstT5": "mit",
+        "ibm-research/MoLFormer-XL-both-10pct": "apache-2.0"
+      },
+      "redistribution": "no checkpoint is redistributed here: each is read from the Hugging Face Hub at the revision pinned in experiments/script_02_build_embeddings.py, so these terms bind a rebuild and not this deposit",
+      "matrices_built_with": {
+        "chemberta_rows.npy": "DeepChem/ChemBERTa-100M-MLM",
+        "esm2_150m_targets.npy": "facebook/esm2_t30_150M_UR50D",
+        "esm2_35m_targets.npy": "facebook/esm2_t12_35M_UR50D",
+        "esm2_3b_targets.npy": "facebook/esm2_t36_3B_UR50D",
+        "esm2_650m_targets.npy": "facebook/esm2_t33_650M_UR50D",
+        "esm2_8m_targets.npy": "facebook/esm2_t6_8M_UR50D",
+        "molformer_rows.npy": "ibm-research/MoLFormer-XL-both-10pct",
+        "prostt5_targets.npy": "Rostlab/ProstT5"
+      }
+    },
+    "studies": "data/hpo_studies/ holds objective values measured over the corpus; they are records of a search this repository ran (MIT) and carry no upstream content beyond target identifiers"
   },
   "files_completed_by": "this script writes one files entry per staged input; the five fold files are derived from the staged corpus afterwards and their digests are appended by `python experiments/script_01_build_folds.py freeze`, and the two HPO study digests by `reproduce.py --hpo-search` under studies",
   "files": {
@@ -756,9 +1177,9 @@
     "embeddings/esm2_650m_targets.npy": "28ac158dfdce3b4acaf54b2d141430784903871868d15018a3adf01d4dfaa5ed",
     "embeddings/esm2_8m_targets.npy": "5bf5592bdfad7995d879124c6e44efa323d2d0e770a02cae23116389cef09ae0",
     "embeddings/molformer_rows.npy": "f3727fe96ce6dbbb87938645e17241f68328da436671c4a4b4e8903f2258773d",
-    "embeddings/prostt5_targets.npy": "f811811331a20377450d280a0d7b8c88933e4e705e9a6f6113c1fd48f7d2b22b",
-    "embeddings/provenance.json": "a9c419ba8008ccb9b5a61c4e08c0686c1a8a0aeca64b0af149fa66ca7462ff79",
-    "embeddings/target_ids.npy": "12de68a8030725685e6d7d34236155eb9a86a09b162c6ca550269d5222cde6cc",
+    "embeddings/prostt5_targets.npy": "d3d0c3e2406bee938e04a0f88aff35a8e6c0f6d1b0af31aea8bf8b67d6baa734",
+    "embeddings/provenance.json": "89e959702d93a6f80e562c37bd05815b16ba59fd58f4e20bd15cd90b30acd64f",
+    "embeddings/target_ids.npy": "7cc804b986202dc9bb4bd186811a65b7297eeb0afce21b2c969c10c41d74a18c",
     "excluded_labelled_records.csv": "0054f4d2e015180686693881a344f105b7b2e3555b191836b3261312440ec291",
     "primary_row_ids.csv": "a0947db25036d422491692274cd97d2f7a78bea5c584e727d81efc164b4b8169",
     "protac_bench.csv": "d7eec0a19f156aab31c7e1ac3f2afe065b0f702afed69ec3b6007bb914939b5c",
@@ -769,7 +1190,7 @@
     "loto_folds.json": "10efd5d49a86c1f0e129dbc8ff51eaca96de83268d985efba1aa7d3d5de47ed8",
     "loto_primary_folds.json": "a09ca3e0af15bc4da83cc0a1e5482cbbe6a59fb18d38f20992f5a49dcb519c59",
     "lofo_folds.json": "f8dada23bea28fd3ca54a782a0324980d3bb037b6da74be5c9bb83b2219a90a7",
-    "cross_lab_folds.json": "59be36fd662acefa1784e035ff530d74d4927ec490ce12546bed451303732783",
+    "cross_lab_folds.json": "da368d7bdd2224d3d906412b84a634783cb91e07470df03b39bb6e1555654c24",
     "temporal_prospective_folds.json": "6cfe420f026e3e148444ae64f84969c59f2316d4af66304e3d1260406876bee8"
   }
 }
