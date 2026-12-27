@@ -1,6 +1,12 @@
 #!/usr/bin/env python
-"""Complete PROTAC-Bench reproduction from verified frozen inputs."""
+"""Complete PROTAC-Bench reproduction from verified frozen inputs.
+
+Importing this module, and its --verify-inputs mode, use the standard library
+alone: numpy is imported inside the two functions that need it, so a referee can
+run the dependency-light integrity check without the suite's environment.
+"""
 import argparse
+import csv
 import hashlib
 import importlib.metadata
 import json
@@ -11,8 +17,6 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-
-import numpy as np
 
 from src.seeds import CANONICAL, STUDY, seed_torch
 
@@ -107,6 +111,245 @@ def verify_studies():
     for name, expected in recorded.items():
         if digest(Path(STUDY_DIR) / name) != expected:
             raise ValueError(f"HPO study changed during validation: {name}")
+
+
+def table(name):
+    """One deposited CSV as a list of row dicts, read with the csv module."""
+    with open(Path("data") / name, newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def verify_inputs():
+    """Dependency-light deposit check, standard library only.
+
+    Three things: every digest in the input manifest; every count the manifest
+    declares, measured back from the file it describes; and the artefact, figure
+    and document inventory of results/ against the step registry. It imports no
+    third party package -- not torch, RDKit, Optuna, pandas or numpy -- and
+    asserts that at the end, so a referee can check a deposit's integrity in the
+    system interpreter. It is not a substitute for --preflight, which also
+    rebuilds the fold files, loads the cohort and validates every arm
+    specification and which needs the full environment."""
+    manifest = read_json("data/v2_manifest.json")
+    for name, expected in manifest["files"].items():
+        path = Path("data") / name
+        if not path.exists():
+            raise FileNotFoundError(f"declared input is absent: {path}")
+        if digest(path) != expected:
+            raise ValueError(f"Input hash mismatch: {name}")
+    print(f"manifest: {len(manifest['files'])} inputs digest-verified")
+
+    n = manifest["primary_rows"]
+    corpus = table("protac_bench.csv")
+    labels = [int(r["label"]) for r in corpus]
+    targets = [r["target_uniprot"] for r in corpus]
+    checks = [("protac_bench.csv rows", len(corpus), n)]
+
+    for name in ("primary_row_ids.csv", "row_provenance.csv"):
+        rows = table(name)
+        checks.append((f"{name} rows", len(rows), n))
+        checks.append((f"{name} pb_index", [int(r["pb_index"]) for r in rows],
+                       list(range(n))))
+
+    ep, endpoints = manifest["row_endpoints"], table("row_endpoints.csv")
+    dc50 = [bool(r["dc50_nm_raw"]) for r in endpoints]
+    dmax = [bool(r["dmax_pct_raw"]) for r in endpoints]
+    checks += [
+        ("row_endpoints.csv rows", len(endpoints), ep["n_rows_covered"]),
+        ("row_endpoints.csv keys", len({int(r["pb_index"]) for r in endpoints}),
+         ep["n_rows_covered"]),
+        ("row_endpoints.csv dc50 strings", sum(dc50), ep["n_dc50_strings"]),
+        ("row_endpoints.csv dmax strings", sum(dmax), ep["n_dmax_strings"]),
+        ("row_endpoints.csv both", sum(a and b for a, b in zip(dc50, dmax)),
+         ep["n_both"]),
+        ("excluded_labelled_records.csv records",
+         sum(int(r["count"]) for r in table("excluded_labelled_records.csv")),
+         manifest["excluded_labelled"]),
+        ("tpddb_dc50.csv rows", len(table("tpddb_dc50.csv")),
+         manifest["secondary"]["retained"]),
+        ("admet_ai columns", list(table(manifest["admet_ai"]["file"])[0]),
+         manifest["admet_ai"]["columns"]),
+        ("admet_ai rows", len(table(manifest["admet_ai"]["file"])),
+         manifest["admet_ai"]["rows"]),
+    ]
+
+    # the label audit's population, against the file it was measured over
+    audit = manifest["v2_label_audit"]
+    # the endpoint subsets, recounted from the two columns that define them, and
+    # the identity agreement_by_subset.population declares: per convention the
+    # three subsets' agreeing and determinate counts sum to agreement's. Every
+    # numerator and denominator in the block is over one convention's
+    # determinate rows, so a subset agreement is recomputable from the block.
+    subsets = audit["agreement_by_subset"]
+    conventions = sorted(audit["agreement"])
+    measured = dict(
+        both=sum(a and b for a, b in zip(dc50, dmax)),
+        dc50_only=sum(a and not b for a, b in zip(dc50, dmax)),
+        dmax_only=sum(b and not a for a, b in zip(dc50, dmax)))
+    for key, want in measured.items():
+        if key not in subsets:
+            raise KeyError(f"v2_label_audit.agreement_by_subset carries no "
+                           f"{key!r} subset")
+        checks.append((f"v2_label_audit agreement_by_subset {key} n_rows",
+                       subsets[key]["n_rows"], want))
+        for name in conventions:
+            cell = subsets[key].get(name)
+            if not isinstance(cell, dict) or set(cell) != {
+                    "agreeing", "determinate", "agreement"}:
+                raise ValueError(
+                    f"v2_label_audit.agreement_by_subset.{key} carries "
+                    f"{name!r} as {cell!r}, not as an agreeing/determinate/"
+                    f"agreement triple over that convention's determinate rows "
+                    f"of the subset: the block mixes populations, so a subset "
+                    f"agreement derived from it would not be the declared one.")
+    for name in conventions:
+        for field in ("agreeing", "determinate"):
+            checks.append(
+                (f"v2_label_audit {name} {field} summed over the subsets",
+                 sum(subsets[k][name][field] for k in measured),
+                 audit["agreement"][name][field]))
+        for key in measured:
+            cell = subsets[key][name]
+            checks.append(
+                (f"v2_label_audit agreement_by_subset {key} {name} agreement",
+                 cell["agreement"],
+                 None if not cell["determinate"]
+                 else round(cell["agreeing"] / cell["determinate"], 4)))
+    checks += [
+        (f"v2_label_audit {key}", audit[key], want) for key, want in (
+            ("n_rows", ep["n_rows_covered"]), ("n_corpus_rows", n),
+            ("n_with_dc50", ep["n_dc50_strings"]),
+            ("n_with_dmax", ep["n_dmax_strings"]),
+            ("n_with_both", ep["n_both"]),
+            ("n_with_one", ep["n_rows_covered"] - ep["n_both"]),
+            ("n_corpus_rows_without_a_string", n - ep["n_rows_covered"]))
+    ]
+
+    # the contradictory-label pairs, re-derived from the corpus labels they name
+    conflicts = manifest["label_conflicts"]
+    checks += [
+        ("label_conflicts n_pairs", len(conflicts["pairs"]), conflicts["n_pairs"]),
+        ("label_conflicts n_rows",
+         sum(len(p["pb_index"]) for p in conflicts["pairs"]), conflicts["n_rows"]),
+        ("label_conflicts labels",
+         [[sorted({labels[i] for i in p["pb_index"]}), {targets[i] for i in p["pb_index"]}]
+          for p in conflicts["pairs"]],
+         [[p["labels"], {p["target_uniprot"]}] for p in conflicts["pairs"]]),
+    ]
+
+    # cohort eligibility, recomputed from the corpus under the gates the primary
+    # fold file records, against the folds that file holds
+    primary = read_json("data/loto_primary_folds.json")
+    gates = primary["_meta"]
+    counts = {t: [targets.count(t), sum(y for t2, y in zip(targets, labels) if t2 == t)]
+              for t in sorted(set(targets))}
+    eligible = sorted(t for t, (k, a) in counts.items()
+                      if k >= gates["min_n"]
+                      and gates["min_rate"] <= a / k <= gates["max_rate"])
+    folds = sorted(k for k in primary if k != "_meta")
+    checks += [("eligible targets", eligible, folds),
+               ("eligible target count", len(folds), gates["n_targets"])]
+    for t in folds:
+        checks.append((f"{t} test rows", primary[t]["test_indices"],
+                       [i for i, x in enumerate(targets) if x == t]))
+
+    # the cross-publication folds: the declared counts, membership of the
+    # primary cohort, the removed targets, and every holdout's rows recomputed
+    # from the corpus targets and the row_provenance.csv DOIs
+    xp = manifest["cross_publication_eligibility"]
+    cross = read_json("data/cross_lab_folds.json")
+    xp_targets = sorted(k for k in cross if k != "_meta")
+    doi = [r["doi"] for r in table("row_provenance.csv")]
+    removed = xp["decision"]["removed_targets"]
+    checks += [
+        ("cross-publication targets", len(xp_targets),
+         xp["n_cross_publication_targets"]),
+        ("cross-publication _meta n_targets", cross["_meta"]["n_targets"],
+         xp["n_cross_publication_targets"]),
+        ("cross-publication holdouts",
+         sum(len(cross[t]["papers"]) for t in xp_targets),
+         xp["n_qualifying_paper_holdouts"]),
+        ("cross-publication targets outside the primary cohort",
+         sorted(set(xp_targets) - set(folds)), []),
+        ("cross-publication _meta primary cohort",
+         cross["_meta"]["eligibility"]["primary_cohort"]["n_targets"],
+         len(folds)),
+        ("cross-publication removed targets still held out or in the cohort",
+         sorted(set(removed) & (set(xp_targets) | set(folds))), []),
+        ("cross-publication removed target rows",
+         {t: [r["n_rows"], r["n_active"]] for t, r in removed.items()},
+         {t: counts[t] for t in removed}),
+        ("cross-publication targets before",
+         xp["decision"]["before"]["n_targets"], len(xp_targets) + len(removed)),
+        ("cross-publication holdouts before",
+         xp["decision"]["before"]["n_qualifying_paper_holdouts"],
+         sum(len(cross[t]["papers"]) for t in xp_targets)
+         + sum(r["n_qualifying_papers"] for r in removed.values())),
+        ("cross-publication fold digest",
+         xp["decision"]["after"]["cross_lab_folds_sha256"],
+         manifest["files"]["cross_lab_folds.json"]),
+    ]
+    for t in xp_targets:
+        for paper in cross[t]["papers"]:
+            checks.append(
+                (f"{t} {paper['doi']} held-out rows", paper["test_indices"],
+                 [i for i, (x, d) in enumerate(zip(targets, doi))
+                  if x == t and d == paper["doi"]]))
+
+    sequences = read_json("data/target_sequences.json")
+    ids = read_json("data/embeddings/provenance.json")["target_ids"]
+    checks += [("sequences cover the corpus targets",
+                sorted(set(targets) - set(sequences)), []),
+               ("target_ids length", ids["n_ids"], len(sequences))]
+
+    failed = [(what, got, want) for what, got, want in checks if got != want]
+    for what, got, want in failed:
+        print(f"declared counts: {what}: {got!r}, declared {want!r}"[:300])
+    if failed:
+        raise ValueError(f"{len(failed)} of {len(checks)} declared quantities "
+                         f"differ from the deposited files they describe")
+    print(f"declared counts: {len(checks)} quantities reproduced from the "
+          f"deposited files")
+
+    check_declared()
+    expected = expected_artefacts()
+    root = Path(R)
+    written = sorted(p.name for p in root.glob("*.json")) if root.is_dir() else []
+    figures = (sorted(p.name for p in (root / "figures").iterdir())
+               if (root / "figures").is_dir() else [])
+    documents = sorted(p.name for p in root.glob("reproduce_*.txt")) if root.is_dir() else []
+    print(f"registry: {DECLARED}")
+    print(f"inventory: {len(written)} artefacts, {len(figures)} figures, "
+          f"{len(documents)} documents in {R}/")
+    if written or figures or documents:
+        comparisons = [("artefacts", written, expected),
+                       ("figures", figures, sorted(FIGURES))]
+        if documents:
+            # the document's blocks, from its own === name === headers
+            comparisons.append(("document blocks", sorted(
+                line[4:-4] for path in documents
+                for line in Path(R, path).read_text().splitlines()
+                if line.startswith("=== ") and line.endswith(" ===")),
+                expected_blocks()))
+        for label, got, want in comparisons:
+            if got != want:
+                for kind, diff in (("undeclared", set(got) - set(want)),
+                                   ("missing", set(want) - set(got))):
+                    if diff:
+                        print(f"inventory: {len(diff)} {kind} {label}: "
+                              f"{sorted(diff)[:10]}")
+                raise ValueError(f"{label}: {len(set(got) - set(want))} undeclared "
+                                 f"and {len(set(want) - set(got))} missing of the "
+                                 f"{len(want)} the step registry declares")
+        print("inventory: matches the step registry by name")
+
+    third_party = sorted({m.split(".")[0] for m in sys.modules}
+                         & {"numpy", "pandas", "sklearn", "scipy", "torch", "rdkit",
+                            "optuna", "joblib", "xgboost", "matplotlib", "packaging"})
+    if third_party:
+        raise RuntimeError(f"this check imported {third_party}, so it is not the "
+                           f"standard-library-only path it declares")
+    print("Input verification passed (standard library only).", flush=True)
 
 
 # acceptance comparison: an artefact matches its reference when every numeric
@@ -228,15 +471,19 @@ def verify_against(reference):
 
 
 def preflight():
+    import numpy as np
     from packaging.version import Version
     from sklearn.model_selection import StratifiedKFold
-    from src.cohort import load, masks, train_mask, folds_from_file
+    from src.cohort import (load, masks, train_mask, folds_from_file, folds_e3,
+                            CONSTITUENT_EFFECT_E3_ROWS, GATES)
     from src.data_utils import load_admet_ai
     from src.evaluation import scaffold_folds
     from experiments.script_01_build_folds import (
-        build_suite_folds, build_cross_lab, build_temporal)
+        MIN_ENTRIES_PER_PAPER, build_suite_folds, build_cross_lab,
+        build_temporal, load_provenance)
     from experiments.script_03_corpus import (
-        N_LABEL_CONFLICTS, N_LABEL_CONFLICT_FOLDS, conflicting_pairs)
+        N_LABEL_CONFLICTS, N_LABEL_CONFLICT_FOLDS, conflicting_pairs,
+        label_audit_block)
     from experiments.script_15_hpo_search import verify_level_inputs
 
     if ".".join(map(str, sys.version_info[:3])) != REQUIRED_PYTHON:
@@ -279,6 +526,22 @@ def preflight():
         if any(len(np.unique(c["y"][i])) != 2 for i in (tr, te)):
             raise ValueError(f"{t}: single-class partition")
 
+    # the label audit, recomputed from data/row_endpoints.csv and the corpus
+    # labels and compared field by field with the manifest block the README and
+    # results/corpus.json quote, so a change to the parser, the conventions or
+    # the subset populations cannot leave the deposited block behind
+    audit = label_audit_block(c)
+    declared = read_json("data/v2_manifest.json")["v2_label_audit"]
+    moved = sorted(k for k in set(audit) | set(declared)
+                   if audit.get(k, "absent") != declared.get(k, "absent"))
+    if moved:
+        raise ValueError(
+            f"experiments/script_03_corpus.label_audit_block recomputes "
+            f"{moved} differently from v2_label_audit in data/v2_manifest.json: "
+            f"the audit and the deposited block disagree, so the README's "
+            f"agreement figures describe neither. Re-measure and update the "
+            f"manifest block.")
+
     # contradictory labels within a (compound, target) pair: the suite retains
     # these rows and records them in results/corpus.json, so the count and the
     # folds they fall in are asserted here rather than discovered after the run
@@ -291,9 +554,81 @@ def preflight():
             f"{len(conflicts)} (compound, target) pairs carry contradictory "
             f"labels over {len(folds_hit)} primary folds, not the declared "
             f"{N_LABEL_CONFLICTS} over {N_LABEL_CONFLICT_FOLDS}: the corpus or "
-            f"the cohort changed, and with it the error floor of the affected "
-            f"folds. Re-measure and update N_LABEL_CONFLICTS and "
+            f"the cohort changed, and with it the ceiling on the value "
+            f"attainable on the affected folds. Re-measure and update "
+            f"N_LABEL_CONFLICTS and "
             f"N_LABEL_CONFLICT_FOLDS in experiments/script_03_corpus.py.")
+
+    # the tie the ceiling rests on, asserted over every conflicting
+    # pair rather than stated: the pair's rows agree in every corpus column but
+    # the label and in every ADMET-AI value, so each model scores them
+    # identically and exactly one of them is scored against a label it cannot
+    # match, and the pair ties at exactly one half. Without this there is no
+    # ceiling.
+    for (smi, target), idx in conflicts.items():
+        cols = c["df"].iloc[idx].astype(str)
+        differing = [col for col in c["df"].columns if cols[col].nunique() > 1]
+        if differing != ["label"]:
+            raise ValueError(
+                f"the {len(idx)} rows of the conflicting pair ({target}, "
+                f"{smi[:40]}...) differ in {differing}, not in the label alone: "
+                f"the models do not score them identically, so the ceiling "
+                f"recorded under label_conflicts.bound.ceiling does not hold.")
+        if not (Xa[idx] == Xa[idx[0]]).all():
+            raise ValueError(
+                f"the {len(idx)} rows of the conflicting pair ({target}, "
+                f"{smi[:40]}...) carry different ADMET-AI values, so an arm "
+                f"reading that block separates them and the ceiling recorded "
+                f"under label_conflicts.bound.ceiling does not hold.")
+
+    # the cross-publication arm's population against the primary cohort and the
+    # manifest's record of the decision: every fold target a cohort member, the
+    # counts as declared, and the five removed targets re-measured from the
+    # corpus and row_provenance.csv and absent from the fold file
+    xp = read_json("data/v2_manifest.json")["cross_publication_eligibility"]
+    cross = read_json("data/cross_lab_folds.json")
+    xp_targets = sorted(k for k in cross if k != "_meta")
+    if not set(xp_targets) <= set(c["cohort"]):
+        raise ValueError(
+            f"cross-publication targets outside the primary cohort: "
+            f"{sorted(set(xp_targets) - set(c['cohort']))}")
+    prov = load_provenance(c["df"])
+    removed = {}
+    for t in xp["decision"]["removed_targets"]:
+        sub = prov[prov["target_uniprot"] == t]
+        by_doi = sub.groupby("doi")["label"]
+        removed[t] = dict(
+            n_rows=len(sub), n_active=int(sub["label"].sum()),
+            activity_rate=round(float(sub["label"].mean()), 4),
+            n_papers_total=int(sub["doi"].nunique()),
+            n_qualifying_papers=int(((by_doi.size() >= MIN_ENTRIES_PER_PAPER)
+                                     & (by_doi.nunique() == 2)).sum()),
+            in_primary_cohort=t in c["cohort"])
+    n_removed = sum(r["n_qualifying_papers"] for r in removed.values())
+    after = dict(
+        n_targets=len(xp_targets),
+        n_qualifying_paper_holdouts=sum(
+            cross[t]["n_qualifying_papers"] for t in xp_targets))
+    got = (after, after, removed,
+           dict(n_targets=after["n_targets"] + len(removed),
+                n_qualifying_paper_holdouts=after["n_qualifying_paper_holdouts"]
+                + n_removed),
+           len(c["cohort"]), digest("data/cross_lab_folds.json"))
+    want = (dict(n_targets=xp["n_cross_publication_targets"],
+                 n_qualifying_paper_holdouts=xp["n_qualifying_paper_holdouts"]),
+            {k: v for k, v in xp["decision"]["after"].items()
+             if k != "cross_lab_folds_sha256"},
+            xp["decision"]["removed_targets"],
+            {k: v for k, v in xp["decision"]["before"].items()
+             if k != "cross_lab_folds_sha256"},
+            xp["n_primary_cohort_targets"],
+            xp["decision"]["after"]["cross_lab_folds_sha256"])
+    if got != want:
+        raise ValueError(
+            f"the cross-publication arm measures {got}, not the {want} the "
+            f"cross_publication_eligibility block of data/v2_manifest.json "
+            f"records. Re-measure that block before reporting the "
+            f"cross-publication contrast.")
 
     lofo = read_json("data/lofo_folds.json")
     for name, te in folds_from_file(c, "data/lofo_folds.json"):
@@ -306,6 +641,19 @@ def preflight():
             raise ValueError(f"{name}: family exclusion mismatch")
         if any(len(np.unique(c["y"][i])) != 2 for i in (tr, te)):
             raise ValueError(f"{name}: single-class family partition")
+
+    # the accession rule removes training rows only where a held-out set spans
+    # several targets, which here is the three E3-defined folds: its effect there
+    # is measured against the declaration that carries it
+    e3_rows = {g: (int(train_mask(te, c, constituent=True).sum()),
+                   int(train_mask(te, c, constituent=False).sum()))
+               for g, te in folds_e3(c)}
+    if e3_rows != CONSTITUENT_EFFECT_E3_ROWS:
+        raise ValueError(
+            f"the accession rule leaves {e3_rows} training rows on the E3-defined "
+            f"folds, not the declared {CONSTITUENT_EFFECT_E3_ROWS}: the corpus or "
+            f"the rule changed. Re-measure and update CONSTITUENT_EFFECT_E3_ROWS "
+            f"in src/cohort.py and the figures the README quotes from it.")
 
     def check_cv(folds):
         for te in folds:
@@ -324,7 +672,7 @@ def preflight():
 
     secondary = load(
         data="data/tpddb_dc50.csv",
-        gates=dict(min_n=10, min_rate=0.1, max_rate=0.9)
+        gates=dict(GATES)
     )
     if (len(secondary["df"]), int(secondary["y"].sum()),
         len(secondary["cohort"])) != (1621, 1210, 12):
@@ -335,11 +683,12 @@ def preflight():
 
 
 def cuda_check():
+    import numpy as np
     import torch
     from experiments.script_07_graph_heads import (
         mol_to_graph, GIN, BondMPNN, DataLoader)
     from experiments.script_15_hpo_search import train_and_predict
-    from experiments.script_18_hpo_validate import FixedTrial
+    from experiments.script_18_hpo_reevaluate import FixedTrial
 
     if not torch.cuda.is_available():
         raise RuntimeError("Complete reproduction requires CUDA")
@@ -387,7 +736,7 @@ def cuda_check():
             raise ValueError(f"Invalid neural output: {fusion}")
 
     trial = FixedTrial(dict(
-        head_type="scalar_e3_gate", attn_lr=0.001, attn_dropout=0.1))
+        head_type="scalar_e3_gate", gate_lr=0.001, gate_dropout=0.1))
     prob = train_and_predict(
         trial, X, y, te, dims, 42, device, groups, test_groups)
     trial.check_used()
@@ -459,7 +808,7 @@ ARMS = ([(f'cell_{c}', _cell(c), None, None) for c in CELLS]
            ('lofo', dict(morgan=True, exclusions=dict(family=True)),
             'lofo', 'lofo_family_excluded'),
            ('cross_e3', dict(morgan=True, exclusions=dict(constituent=False)),
-            'e3', 'cross_e3_recruited_ligase'),
+            'e3', 'cross_e3_recruited_ligase_group'),
            ('chemberta', dict(morgan=False, chemberta=True), None, None),
            ('morgan_esm', dict(morgan=True, esm=True), None, None)])
 
@@ -480,14 +829,16 @@ STEPS = (
     ("script_14_cross_publication.py", ["cross_publication"]),
     ("script_08_contrasts.py",
      ["contrasts", "multiplicity", "equivalence", "arm_contrasts"]),
-    ("script_23_main_table.py", ["main_table"]),
     ("script_19_cohortsens.py", ["cohort_sensitivity"]),
-    ("script_21_tpddb.py", ["tpddb_dc50"])
+    ("script_21_tpddb.py", ["tpddb_dc50"]),
+    # last: the table step reads every artefact above, the eight that no other
+    # step and no figure reads included, so it cannot precede any of them
+    ("script_23_main_table.py", ["main_table"])
 )
 HPO_STEPS = (
     ("script_16_hpo_trials.py", "hpo_trials"),
     ("script_17_hpo_fanova.py", "hpo_fanova"),
-    ("script_18_hpo_validate.py", "hpo_validate")
+    ("script_18_hpo_reevaluate.py", "hpo_reevaluation")
 )
 PREDICTIONS = ("cell_1000_predictions", "retained_predictions")
 STUDY_BLOCKS = ("hpo_studies", *(f"hpo_study_seed{seed}" for seed in STUDY))
@@ -593,6 +944,9 @@ def verify_panel(targets):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--verify-inputs", action="store_true",
+                        help="standard-library-only check of the input manifest, "
+                             "the declared counts and the artefact inventory")
     parser.add_argument("--cuda-check", action="store_true")
     parser.add_argument("--hpo-search", action="store_true",
                         help="regenerate the two HPO studies and freeze their digests")
@@ -600,6 +954,10 @@ def main():
                         help="compare this results directory against a reference one")
     args = parser.parse_args()
     os.chdir(Path(__file__).resolve().parent)
+
+    if args.verify_inputs:
+        verify_inputs()
+        return
 
     if args.verify_against:
         verify_against(args.verify_against)
@@ -688,6 +1046,13 @@ def main():
         if result(f"{R}/tpddb_dc50.json")["n_targets_paired"] != 12:
             raise ValueError("Incomplete TPDdb evaluation")
 
+        xp = read_json("data/v2_manifest.json")["cross_publication_eligibility"]
+        meta = result(f"{R}/cross_publication.json")["_meta"]
+        if (meta["n_targets"], meta["n_paired_folds"]) != (
+                xp["n_cross_publication_targets"],
+                xp["n_qualifying_paper_holdouts"]):
+            raise ValueError("Incomplete cross-publication evaluation")
+
         record("hpo_studies", read_json("data/v2_manifest.json")["studies"])
 
         # the study summary, then one line per trial: flatten() leaves a list of
@@ -714,7 +1079,7 @@ def main():
         for script, name in HPO_STEPS:
             experiment(script, [name])
 
-        configs = result(f"{R}/hpo_validate.json")["configs"]
+        configs = result(f"{R}/hpo_reevaluation.json")["configs"]
         if len(configs) != 10 or any(
             set(d["per_target"]) != set(targets) or d["n_seeds"] != len(CANONICAL)
             for d in configs

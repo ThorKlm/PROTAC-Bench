@@ -1,9 +1,15 @@
 cff-version: 1.2.0
-message: "If you use PROTAC-Bench, please cite the following."
+message: "If you use PROTAC-Bench, please cite the following. The license field
+  below is the licence of this repository's code; the deposited data and model
+  artefacts remain under their own upstream terms, recorded per asset in the
+  licences block of data/v2_manifest.json, and no redistribution licence is
+  asserted over them here."
 title: "PROTAC-Bench"
-version: "2.0.0-dev"
+version: "2.0.0"
+date-released: "2026-12-27"
 license: MIT
 url: "https://github.com/ThorKlm/PROTAC-Bench"
+repository-code: "https://github.com/ThorKlm/PROTAC-Bench"
 authors:
   - family-names: Klamt
     given-names: Thor
@@ -19,7 +25,7 @@ authors:
     orcid: "https://orcid.org/0000-0002-5993-5906"
 preferred-citation:
   type: article
-  title: "Decomposing the Generalization Gap in PROTAC Activity Prediction: Variance Attribution and the Cross-Publication Transfer Gap"
+  title: "PROTAC-Bench: interpolation and extrapolation in PROTAC activity prediction"
   year: 2026
   authors:
     - family-names: Klamt
@@ -28,4 +34,9 @@ preferred-citation:
       given-names: Wolfgang
     - family-names: Tang
       given-names: Ming
-  notes: "Preprint; under revision"
+  notes: "Title of the manuscript accompanying the 3,181-row version 2
+    corpus released here. This record carries no DOI, so cite this
+    repository by title, authors, version and date-released.
+    arXiv:2605.11764 is the superseded version 1 preprint over a
+    10,748-row corpus and 65 leave-one-target-out folds, and is not the
+    citation for this release."
